@@ -32,7 +32,7 @@ export const Footer: React.FC<FooterProps> = ({
               </span>
             </div>
             <p className="text-stone-400 text-xs leading-relaxed">
-              The premier national directory connecting probate attorneys, executors, and families with verified estate cleanout, senior downsizing, and liquidation specialists.
+              A national directory connecting probate attorneys, executors, and families with estate cleanout, senior downsizing, and liquidation specialists.
             </p>
           </div>
 
@@ -101,11 +101,18 @@ export const Footer: React.FC<FooterProps> = ({
           </div>
         </div>
 
+        <p className="mb-6 text-stone-400 leading-relaxed" id="footer-disclaimer">
+          Listings are based on public business information. Always confirm licensing and insurance before hiring.
+        </p>
+
         {/* Bottom Bar with Footer Admin Link */}
         <div className="pt-8 border-t border-stone-800 flex flex-col sm:flex-row items-center justify-between gap-4 text-stone-500">
           <p>© {new Date().getFullYear()} ClearAnEstate.com — All rights reserved.</p>
 
-          <div className="flex items-center gap-6">
+          <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
+            <Link to="/ai-info" className="hover:text-amber-400 transition-colors" id="footer-ai-info-link">
+              AI Info
+            </Link>
             <button
               onClick={() => onOpenLegal('privacy')}
               className="hover:text-amber-400 transition-colors"

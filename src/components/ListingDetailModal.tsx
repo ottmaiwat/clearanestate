@@ -152,14 +152,17 @@ export const ListingDetailModal: React.FC<ListingDetailModalProps> = ({
               </div>
 
               <div>
-                <span className="text-xs text-stone-500 dark:text-stone-400 block">Trust Badges</span>
+                <span className="text-xs text-stone-500 dark:text-stone-400 block">Listed by the business</span>
                 <div className="flex items-center gap-2 mt-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
                   {listing.insured && <span className="flex items-center gap-0.5"><ShieldCheck className="w-3.5 h-3.5" /> Insured</span>}
                   {listing.bonded && <span className="flex items-center gap-0.5"><Award className="w-3.5 h-3.5" /> Bonded</span>}
                   {!listing.insured && !listing.bonded && (
-                    <span className="italic text-stone-500 dark:text-stone-400 font-normal">Not yet verified</span>
+                    <span className="italic text-stone-500 dark:text-stone-400 font-normal">None listed</span>
                   )}
                 </div>
+                <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-1 leading-snug">
+                  Listings are based on public business information. Always confirm licensing and insurance before hiring.
+                </p>
               </div>
 
               <div>
@@ -204,7 +207,7 @@ export const ListingDetailModal: React.FC<ListingDetailModalProps> = ({
                 <h4 className="text-xs font-bold text-stone-500 dark:text-stone-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
                   <Clock className="w-4 h-4 text-amber-600" /> Operating Hours
                 </h4>
-                <p className="text-sm font-medium">{listing.hours || 'Mon-Fri: 8:00 AM - 6:00 PM'}</p>
+                <p className="text-sm font-medium">{listing.hours || 'Hours not listed yet. Call to ask.'}</p>
                 <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
                   {listing.address || `${listing.city}, ${listing.state} Service Area`}
                 </p>

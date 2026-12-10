@@ -7,6 +7,7 @@ import { submitClaimRequest, fetchPricing, PricingInfo } from '../lib/api';
 import { dollars } from '../lib/pricing';
 import { BadgeCode } from './BadgeCode';
 import { HoneypotField } from './HoneypotField';
+import { FoundUsFields } from './FoundUsFields';
 
 interface ClaimModalProps {
   listing: Listing | null;
@@ -27,6 +28,8 @@ export const ClaimModal: React.FC<ClaimModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [claimStatus, setClaimStatus] = useState<'approved' | 'pending' | 'demo-only'>('pending');
   const [hp, setHp] = useState('');
+  const [foundUs, setFoundUs] = useState('');
+  const [foundUsDetail, setFoundUsDetail] = useState('');
   const [pricing, setPricing] = useState<PricingInfo | null>(null);
   const navigate = useNavigate();
 
@@ -53,6 +56,8 @@ export const ClaimModal: React.FC<ClaimModalProps> = ({
         claimantEmail: ownerEmail,
         claimantPhone: ownerPhone,
         proofDetails,
+        foundUs,
+        foundUsDetail,
         hp,
       });
       setClaimStatus(result.status);
@@ -235,6 +240,8 @@ export const ClaimModal: React.FC<ClaimModalProps> = ({
                 id="claim-proof-textarea"
               />
             </div>
+
+            <FoundUsFields idPrefix="claim" value={foundUs} detail={foundUsDetail} onChange={setFoundUs} onDetailChange={setFoundUsDetail} />
 
             <div className="pt-2 flex items-center justify-end gap-3 border-t border-stone-200 dark:border-stone-800">
               <button

@@ -23,6 +23,8 @@ import { ListingDetailModal } from './components/ListingDetailModal';
 import { SubmitListingModal } from './components/SubmitListingModal';
 import { AdvertisePage } from './components/AdvertisePage';
 import { GuidePage } from './components/GuidePage';
+import { AiInfoPage } from './components/AiInfoPage';
+import { AI_INFO_PATH, AI_INFO_DESCRIPTION } from './lib/aiInfo';
 import { EditListingPage } from './components/EditListingPage';
 import { HomeStats, BrowseByService, GuidesSection } from './components/HomeSections';
 import { parseGuidePath, guidePath } from './lib/guides';
@@ -152,6 +154,7 @@ export default function App() {
   const isAdvertisePage = backgroundPath.replace(/\/+$/, '') === '/advertise';
   const guide = parseGuidePath(backgroundPath);
   const isEditListingPage = backgroundPath.replace(/\/+$/, '') === '/edit-listing';
+  const isAiInfoPage = backgroundPath.replace(/\/+$/, '') === AI_INFO_PATH;
   const landing = parseLandingPath(backgroundPath);
   const landingListings = landing
     ? listings.filter(
@@ -182,6 +185,8 @@ export default function App() {
       }
     : isEditListingPage
     ? { title: 'Edit your listing | ClearAnEstate.com', description: '', path: '/edit-listing' }
+    : isAiInfoPage
+    ? { title: 'About ClearAnEstate.com: the plain facts | ClearAnEstate.com', description: AI_INFO_DESCRIPTION, path: AI_INFO_PATH }
     : guide
     ? {
         title: `${guide.title} | ClearAnEstate.com`,
@@ -382,11 +387,11 @@ export default function App() {
       description: target.description,
       services: target.services.length > 0 ? target.services : ['Estate Cleanout', 'Downsizing'],
       featured: false,
-      rating: 5.0,
-      reviewCount: 1,
-      insured: true,
-      bonded: true,
-      hours: 'Mon-Fri: 8:00 AM - 6:00 PM',
+      rating: 0,
+      reviewCount: 0,
+      insured: false,
+      bonded: false,
+      hours: '',
       claimed: true,
       createdAt: new Date().toISOString().split('T')[0],
     };
@@ -634,6 +639,8 @@ export default function App() {
           <EditListingPage onSaved={(updated) => setListings((prev) => prev.map((l) => (l.id === updated.id ? updated : l)))} />
         ) : guide ? (
           <GuidePage guide={guide} />
+        ) : isAiInfoPage ? (
+          <AiInfoPage />
         ) : (
         <>
         {/* Hero Section styled as Estate Sale Price Tag Theme */}
@@ -677,11 +684,11 @@ export default function App() {
                 </div>
 
                 <HeroHeadingTag className="text-3xl sm:text-5xl font-serif font-black tracking-tight text-stone-900 dark:text-stone-50 leading-tight">
-                  Find Trusted <span className="text-amber-700 dark:text-amber-500">Estate Cleanout</span> Pros
+                  Find Local <span className="text-amber-700 dark:text-amber-500">Estate Cleanout</span> Pros
                 </HeroHeadingTag>
 
                 <p className="text-sm sm:text-base text-stone-600 dark:text-stone-300 max-w-2xl mx-auto font-serif">
-                  Connecting probate executors, attorneys, and families with insured estate sale liquidators, senior move managers, and whole-house cleanout services.
+                  Connecting probate executors, attorneys, and families with estate sale liquidators, senior move managers, and whole-house cleanout services.
                 </p>
               </>
             )}

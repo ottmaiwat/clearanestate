@@ -4,6 +4,7 @@ import { X, Send, Building, MapPin, Phone, Globe, Mail, User, CheckCircle2, Spar
 import { motion } from 'motion/react';
 import { submitListing } from '../lib/api';
 import { HoneypotField } from './HoneypotField';
+import { FoundUsFields } from './FoundUsFields';
 
 interface SubmitListingModalProps {
   isOpen: boolean;
@@ -41,6 +42,8 @@ export const SubmitListingModal: React.FC<SubmitListingModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [savedOffline, setSavedOffline] = useState(false);
   const [hp, setHp] = useState('');
+  const [foundUs, setFoundUs] = useState('');
+  const [foundUsDetail, setFoundUsDetail] = useState('');
 
   if (!isOpen) return null;
 
@@ -70,7 +73,7 @@ export const SubmitListingModal: React.FC<SubmitListingModalProps> = ({
 
     setIsSubmitting(true);
     try {
-      const serverRecord = await submitListing({ ...payload, hp });
+      const serverRecord = await submitListing({ ...payload, foundUs, foundUsDetail, hp });
       onSubmit(serverRecord);
       setSavedOffline(false);
     } catch (err) {
@@ -299,6 +302,8 @@ export const SubmitListingModal: React.FC<SubmitListingModalProps> = ({
                 id="submit-description-textarea"
               />
             </div>
+
+            <FoundUsFields idPrefix="submit" value={foundUs} detail={foundUsDetail} onChange={setFoundUs} onDetailChange={setFoundUsDetail} />
 
             <div className="pt-2 flex items-center justify-end gap-3 border-t border-stone-200 dark:border-stone-800">
               <button

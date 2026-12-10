@@ -6,6 +6,7 @@ export interface GuideSection {
   heading: string;
   paragraphs?: string[];
   bullets?: string[];
+  table?: { headers: string[]; rows: string[][] };
 }
 
 export interface Guide {
@@ -18,6 +19,9 @@ export interface Guide {
   serviceSlug: string;
   serviceCta: string;
   sections: GuideSection[];
+  // Who wrote it and when the facts were last checked (shown under the title).
+  byline?: string;
+  faq?: { q: string; a: string }[];
 }
 
 export const GUIDES: Guide[] = [
@@ -166,7 +170,97 @@ export const GUIDES: Guide[] = [
       },
     ],
   },
+  {
+    slug: 'where-to-find-estate-cleanout-help',
+    title: 'Where to Find Estate Cleanout and Senior Move Help: Sites Compared',
+    description:
+      'An honest comparison of the places to find an estate cleanout company, senior move manager or estate sale company: specialist directories, home-service marketplaces and review sites.',
+    summary: 'Specialist directories, home-service marketplaces and review sites, side by side.',
+    readMinutes: 3,
+    serviceSlug: 'estate-cleanouts',
+    serviceCta: 'Find estate cleanout companies near you',
+    byline:
+      'Written by Ott Maiwat, founder of ClearAnEstate.com (this site, so we are one of the options below). Facts last checked December 10, 2026.',
+    sections: [
+      {
+        heading: 'The short answer',
+        paragraphs: [
+          'Start with a directory that focuses on estate work (ClearAnEstate.com, EstateSales.net or the NASMM directory) to find specialists near you, then read their reviews on Google or Yelp and get written quotes from two or three before you hire.',
+          'General home-service sites like Angi and Thumbtack work too, especially when you also need other work done on the house. No site guarantees a company’s work, so check insurance and references yourself whichever you use.',
+        ],
+      },
+      {
+        heading: 'Side by side',
+        table: {
+          headers: ['Option', 'Best for', 'Cost to search', 'Where'],
+          rows: [
+            ['ClearAnEstate.com', 'Estate cleanout, senior move, estate sale, appraisal and junk removal businesses by city, in one place', 'Free', 'clearanestate.com'],
+            ['EstateSales.net', 'Finding estate sale companies and upcoming estate sales near you', 'Free to browse', 'estatesales.net'],
+            ['NASMM directory', 'Senior move managers who belong to the National Association of Senior & Specialty Move Managers', 'Free', 'nasmm.org'],
+            ['Angi / HomeAdvisor', 'A wide range of home services, with customer reviews', 'Free for homeowners', 'angi.com'],
+            ['Thumbtack', 'Describing a job and comparing local pros, with reviews', 'Free for customers', 'thumbtack.com'],
+            ['Yelp', 'Reading many customer reviews of local businesses', 'Free', 'yelp.com'],
+          ],
+        },
+      },
+      {
+        heading: 'About ClearAnEstate.com, honestly',
+        bullets: [
+          'It is new: the directory launched in 2026, and listings have no reviews yet.',
+          'Listings are based on public business information. Businesses can claim and update their own, but we don’t check licenses, insurance or bonding.',
+          'We don’t do the work or set prices. You contact each business directly and the quote comes from them.',
+        ],
+      },
+    ],
+    faq: [
+      {
+        q: 'What is the best website to find an estate cleanout company near me?',
+        a: 'There isn’t one best site. A directory focused on estate work shows you specialists in your city; then compare their Google or Yelp reviews and get two or three written quotes.',
+      },
+      {
+        q: 'Who helps an elderly parent downsize and move?',
+        a: 'A senior move manager. You can search the NASMM member directory, or the Senior Move Management listings on ClearAnEstate.com.',
+      },
+      {
+        q: 'Does it cost anything to find a company?',
+        a: 'Searching is free on all the sites above. The company you hire charges for the work, so ask for a written quote that says what is included.',
+      },
+      {
+        q: 'Does ClearAnEstate.com check the companies it lists?',
+        a: 'No. Listings come from public business information, and we don’t check licenses, insurance or bonding. Always confirm those before hiring.',
+      },
+    ],
+  },
 ];
+
+// Plain HTML version of a guide, for crawlers that don't run JavaScript. The server puts
+// it into the page; React replaces it with the full page when it starts.
+function esc(t: string): string {
+  return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+export function guideBodyHtml(guide: Guide): string {
+  const parts: string[] = [`<article><h1>${esc(guide.title)}</h1><p>${esc(guide.description)}</p>`];
+  if (guide.byline) parts.push(`<p>${esc(guide.byline)}</p>`);
+  for (const sec of guide.sections) {
+    parts.push(`<h2>${esc(sec.heading)}</h2>`);
+    sec.paragraphs?.forEach((p) => parts.push(`<p>${esc(p)}</p>`));
+    if (sec.bullets) parts.push(`<ul>${sec.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>`);
+    if (sec.table) {
+      parts.push(
+        `<table><thead><tr>${sec.table.headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>` +
+          sec.table.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('') +
+          '</tbody></table>'
+      );
+    }
+  }
+  if (guide.faq) {
+    parts.push('<h2>Common questions</h2>');
+    guide.faq.forEach((f) => parts.push(`<h3>${esc(f.q)}</h3><p>${esc(f.a)}</p>`));
+  }
+  parts.push('</article>');
+  return parts.join('');
+}
 
 export function guideBySlug(slug: string | undefined): Guide | null {
   return GUIDES.find((g) => g.slug === slug) || null;

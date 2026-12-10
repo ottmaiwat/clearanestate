@@ -1,6 +1,6 @@
 # ClearAnEstate.com
 
-Directory of estate cleanout, senior move management, junk removal, and estate sale liquidation professionals, connecting probate executors, attorneys, and families with insured local providers.
+Directory of estate cleanout, senior move management, junk removal, and estate sale liquidation professionals, connecting probate executors, attorneys, and families with local providers.
 
 ## Run Locally
 

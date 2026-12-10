@@ -52,6 +52,8 @@ export interface ClaimRequest {
   proofDetails: string;
   status: 'pending' | 'approved' | 'rejected';
   submittedAt: string;
+  foundUs?: string | null;
+  foundUsDetail?: string | null;
 }
 
 export interface QuoteRequest {
@@ -67,6 +69,8 @@ export interface QuoteRequest {
   notes: string;
   emailed: boolean;
   submittedAt: string;
+  foundUs?: string | null;
+  foundUsDetail?: string | null;
 }
 
 export interface PendingSubmission {
@@ -83,6 +87,8 @@ export interface PendingSubmission {
   services: string[];
   submittedAt: string;
   status: 'pending' | 'approved' | 'rejected';
+  foundUs?: string | null;
+  foundUsDetail?: string | null;
 }
 
 export interface FilterState {

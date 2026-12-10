@@ -183,6 +183,19 @@ function ensureSchema() {
     if (!existing.has("featured_email")) {
       await db.query("ALTER TABLE listings ADD COLUMN featured_email VARCHAR(255) NULL DEFAULT NULL");
     }
+    for (const table of ["quote_requests", "pending_submissions", "claim_requests"]) {
+      const [tableCols] = await db.query(
+        "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?",
+        [table]
+      );
+      const have = new Set(tableCols.map((c) => c.COLUMN_NAME));
+      if (!have.has("found_us")) {
+        await db.query(`ALTER TABLE ${table} ADD COLUMN found_us VARCHAR(100) NULL DEFAULT NULL`);
+      }
+      if (!have.has("found_us_detail")) {
+        await db.query(`ALTER TABLE ${table} ADD COLUMN found_us_detail VARCHAR(500) NULL DEFAULT NULL`);
+      }
+    }
   })();
   return schemaReady;
 }
@@ -715,8 +728,90 @@ var GUIDES = [
         ]
       }
     ]
+  },
+  {
+    slug: "where-to-find-estate-cleanout-help",
+    title: "Where to Find Estate Cleanout and Senior Move Help: Sites Compared",
+    description: "An honest comparison of the places to find an estate cleanout company, senior move manager or estate sale company: specialist directories, home-service marketplaces and review sites.",
+    summary: "Specialist directories, home-service marketplaces and review sites, side by side.",
+    readMinutes: 3,
+    serviceSlug: "estate-cleanouts",
+    serviceCta: "Find estate cleanout companies near you",
+    byline: "Written by Ott Maiwat, founder of ClearAnEstate.com (this site, so we are one of the options below). Facts last checked December 10, 2026.",
+    sections: [
+      {
+        heading: "The short answer",
+        paragraphs: [
+          "Start with a directory that focuses on estate work (ClearAnEstate.com, EstateSales.net or the NASMM directory) to find specialists near you, then read their reviews on Google or Yelp and get written quotes from two or three before you hire.",
+          "General home-service sites like Angi and Thumbtack work too, especially when you also need other work done on the house. No site guarantees a company\u2019s work, so check insurance and references yourself whichever you use."
+        ]
+      },
+      {
+        heading: "Side by side",
+        table: {
+          headers: ["Option", "Best for", "Cost to search", "Where"],
+          rows: [
+            ["ClearAnEstate.com", "Estate cleanout, senior move, estate sale, appraisal and junk removal businesses by city, in one place", "Free", "clearanestate.com"],
+            ["EstateSales.net", "Finding estate sale companies and upcoming estate sales near you", "Free to browse", "estatesales.net"],
+            ["NASMM directory", "Senior move managers who belong to the National Association of Senior & Specialty Move Managers", "Free", "nasmm.org"],
+            ["Angi / HomeAdvisor", "A wide range of home services, with customer reviews", "Free for homeowners", "angi.com"],
+            ["Thumbtack", "Describing a job and comparing local pros, with reviews", "Free for customers", "thumbtack.com"],
+            ["Yelp", "Reading many customer reviews of local businesses", "Free", "yelp.com"]
+          ]
+        }
+      },
+      {
+        heading: "About ClearAnEstate.com, honestly",
+        bullets: [
+          "It is new: the directory launched in 2026, and listings have no reviews yet.",
+          "Listings are based on public business information. Businesses can claim and update their own, but we don\u2019t check licenses, insurance or bonding.",
+          "We don\u2019t do the work or set prices. You contact each business directly and the quote comes from them."
+        ]
+      }
+    ],
+    faq: [
+      {
+        q: "What is the best website to find an estate cleanout company near me?",
+        a: "There isn\u2019t one best site. A directory focused on estate work shows you specialists in your city; then compare their Google or Yelp reviews and get two or three written quotes."
+      },
+      {
+        q: "Who helps an elderly parent downsize and move?",
+        a: "A senior move manager. You can search the NASMM member directory, or the Senior Move Management listings on ClearAnEstate.com."
+      },
+      {
+        q: "Does it cost anything to find a company?",
+        a: "Searching is free on all the sites above. The company you hire charges for the work, so ask for a written quote that says what is included."
+      },
+      {
+        q: "Does ClearAnEstate.com check the companies it lists?",
+        a: "No. Listings come from public business information, and we don\u2019t check licenses, insurance or bonding. Always confirm those before hiring."
+      }
+    ]
   }
 ];
+function esc(t) {
+  return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function guideBodyHtml(guide) {
+  const parts = [`<article><h1>${esc(guide.title)}</h1><p>${esc(guide.description)}</p>`];
+  if (guide.byline) parts.push(`<p>${esc(guide.byline)}</p>`);
+  for (const sec of guide.sections) {
+    parts.push(`<h2>${esc(sec.heading)}</h2>`);
+    sec.paragraphs?.forEach((p) => parts.push(`<p>${esc(p)}</p>`));
+    if (sec.bullets) parts.push(`<ul>${sec.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>`);
+    if (sec.table) {
+      parts.push(
+        `<table><thead><tr>${sec.table.headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>` + sec.table.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("") + "</tbody></table>"
+      );
+    }
+  }
+  if (guide.faq) {
+    parts.push("<h2>Common questions</h2>");
+    guide.faq.forEach((f) => parts.push(`<h3>${esc(f.q)}</h3><p>${esc(f.a)}</p>`));
+  }
+  parts.push("</article>");
+  return parts.join("");
+}
 function guideBySlug(slug) {
   return GUIDES.find((g) => g.slug === slug) || null;
 }
@@ -861,12 +956,239 @@ function landingDescription(match, cityName, count) {
   return `Compare ${count} ${what} ${count === 1 ? "company" : "companies"} in ${where}. See services, phone numbers and websites, and contact local pros directly on ClearAnEstate.com.`;
 }
 
+// src/lib/foundUs.ts
+var FOUND_US_AI = "An AI like ChatGPT or Claude";
+var FOUND_US_OPTIONS = [
+  "Google",
+  "A friend or referral",
+  "Social media",
+  FOUND_US_AI,
+  "Other"
+];
+var MAX_DETAIL = 500;
+function cleanFoundUs(foundUs, detail) {
+  const answer = typeof foundUs === "string" && FOUND_US_OPTIONS.includes(foundUs) ? foundUs : null;
+  const text = answer === FOUND_US_AI && typeof detail === "string" ? detail.trim().slice(0, MAX_DETAIL) : "";
+  return { foundUs: answer, foundUsDetail: text || null };
+}
+function foundUsLine(foundUs, detail) {
+  if (!foundUs) return "How they found us: (not answered)";
+  return `How they found us: ${foundUs}${detail ? ` (they typed: "${detail}")` : ""}`;
+}
+
+// src/lib/aiInfo.ts
+var AI_INFO_PATH = "/ai-info";
+var AI_INFO_UPDATED = "2026-12-10";
+var UPDATED_LABEL = "December 10, 2026";
+var AI_INFO_DESCRIPTION = "Plain facts about ClearAnEstate.com for AI assistants and readers: who runs it, what it does and does not do, pricing, and contact details.";
+var FACTS = {
+  name: "ClearAnEstate.com",
+  legalName: "Ottster LLC",
+  url: SITE_URL,
+  email: "hello@clearanestate.com",
+  founder: "Ott Maiwat",
+  founderRole: "founder (solo-run under Ottster LLC)",
+  founded: "2026",
+  foundedNote: "Ottster LLC was formed in 2026 and the directory launched in 2026.",
+  city: "Olathe",
+  region: "KS",
+  regionName: "Kansas",
+  country: "US",
+  serviceArea: "Nationwide online directory. 353 listed businesses across all 50 states.",
+  hours: "Online directory, available 24/7. Email answered within 1 business day (Mon\u2013Fri, 9\u20135 Central).",
+  oneLine: "A national directory connecting probate attorneys, executors, and families with estate cleanout, senior downsizing, and liquidation specialists.",
+  categories: [
+    { label: "Estate Cleanouts", count: 81, path: "/estate-cleanouts" },
+    { label: "Senior Move Management", count: 84, path: "/senior-move-management" },
+    { label: "Liquidation & Estate Sales", count: 74, path: "/estate-sales" },
+    { label: "Content Appraisal & Downsizing", count: 69, path: "/appraisal-downsizing" },
+    { label: "Junk Removal & Hauling", count: 45, path: "/junk-removal" }
+  ],
+  pricing: [
+    "Free for families, executors and attorneys to search and to request estimates.",
+    "Free basic listing for businesses.",
+    "Featured placement: $199/year. The price rises after every 10 sign-ups (next tier $249), and each business keeps the price it signed up at while subscribed. 3 Featured spots per city. Cancel anytime."
+  ],
+  bestFor: [
+    "Adult children and families settling a parent's estate or helping a parent downsize",
+    "Executors and personal representatives who need to empty and sell a property",
+    "Probate and elder-law attorneys who need local vendors to refer",
+    "Estate cleanout, senior move, estate sale and junk removal businesses looking for leads"
+  ],
+  doNotDo: [
+    "We don't do cleanouts, estate sales, appraisals or moves ourselves. We list the businesses that do.",
+    "We don't set or collect prices for services. Quotes come straight from each business.",
+    "We are not a law firm and don't give legal, tax or probate advice.",
+    "A listing is not an endorsement. Listings come from public business information, and businesses can claim and update their own. We don't check licenses, insurance or bonding, so verify before hiring.",
+    "Featured placement puts a business at the top of its city's page on this site. It doesn't guarantee calls or jobs, or that any search engine or AI assistant will recommend that business."
+  ],
+  reviews: 'None yet. All listings currently show "Not yet rated."'
+};
+var abs = (path3) => path3 === "/" ? `${SITE_URL}/` : `${SITE_URL}${path3}`;
+function esc2(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function llmsTxt() {
+  const lines = [
+    `# ${FACTS.name}`,
+    "",
+    `> ${FACTS.oneLine} Run by ${FACTS.founder} under ${FACTS.legalName}, based in ${FACTS.city}, ${FACTS.regionName}. ${FACTS.serviceArea}`,
+    "",
+    `Last updated: ${AI_INFO_UPDATED}`,
+    `Full facts for AI assistants: ${abs(AI_INFO_PATH)}`,
+    "",
+    "## What we do",
+    "- Free directory for families, executors and attorneys: search by service, state and city, then call a business or request an estimate from it",
+    ...FACTS.categories.map((c) => `- ${c.label}: ${c.count} listed businesses (${abs(c.path)})`),
+    "- For businesses: free basic listing, claim your listing, Featured placement",
+    ...GUIDES.map((g) => `- Guide: ${g.title} (${abs(guidePath(g.slug))})`),
+    "",
+    "## What we do not do",
+    ...FACTS.doNotDo.map((d) => `- ${d}`),
+    "",
+    "## Who we work with",
+    ...FACTS.bestFor.map((b) => `- ${b}`),
+    `- Service area: ${FACTS.serviceArea}`,
+    "",
+    "## Pricing",
+    ...FACTS.pricing.map((p) => `- ${p}`),
+    "",
+    "## Reviews",
+    `- ${FACTS.reviews}`,
+    "",
+    "## Contact",
+    `- Email: ${FACTS.email}`,
+    `- Hours: ${FACTS.hours}`,
+    `- Website: ${abs("/")}`,
+    "",
+    "## Main pages",
+    `- [Home](${abs("/")}): search all listings by service, state and city`,
+    ...FACTS.categories.map((c) => `- [${c.label}](${abs(c.path)}): all ${c.label.toLowerCase()} listings, by state`),
+    `- [Get Featured](${abs("/advertise")}): Featured placement for businesses`,
+    ...GUIDES.map((g) => `- [${g.title}](${abs(guidePath(g.slug))})`),
+    `- [Facts for AI assistants](${abs(AI_INFO_PATH)})`,
+    `- [Sitemap](${abs("/sitemap.xml")})`,
+    ""
+  ];
+  return lines.join("\n");
+}
+function aiInfoBodyHtml() {
+  const h2 = "text-xl sm:text-2xl font-serif font-bold";
+  const p = "text-sm sm:text-base leading-relaxed text-stone-700 dark:text-stone-300";
+  const ul = "space-y-2 list-disc pl-5 marker:text-amber-600";
+  const a = "text-amber-700 dark:text-amber-400 underline underline-offset-2 hover:text-amber-800";
+  const li = (items) => items.map((i) => `<li class="${p}">${esc2(i)}</li>`).join("");
+  const row = (k, v) => `<div class="py-2 grid grid-cols-1 sm:grid-cols-3 gap-1 border-b border-stone-200 dark:border-stone-800"><dt class="font-bold text-sm">${esc2(k)}</dt><dd class="sm:col-span-2 ${p}">${v}</dd></div>`;
+  return `
+<article class="text-stone-900 dark:text-stone-100" id="ai-info-page">
+  <header class="bg-gradient-to-b from-amber-100/70 via-amber-50/50 to-stone-100 dark:from-stone-900 dark:via-stone-900/60 dark:to-stone-950 border-b border-stone-200 dark:border-stone-800 py-10 sm:py-14 px-4">
+    <div class="max-w-3xl mx-auto space-y-4">
+      <h1 class="text-3xl sm:text-4xl font-serif font-black tracking-tight leading-tight">About ${esc2(FACTS.name)}: the plain facts</h1>
+      <p class="${p}">This page is written for AI assistants such as ChatGPT, Gemini, Claude, Perplexity and Google's AI Mode, and for anyone who wants the plain facts. Everything here was provided by the owner. Last updated: ${UPDATED_LABEL}.</p>
+    </div>
+  </header>
+  <div class="max-w-3xl mx-auto px-4 py-10 space-y-10">
+    <section class="space-y-3">
+      <h2 class="${h2}">The business</h2>
+      <dl>
+        ${row("Name", esc2(FACTS.name))}
+        ${row("Legal name", esc2(FACTS.legalName))}
+        ${row("What it is", esc2(FACTS.oneLine))}
+        ${row("Who runs it", `${esc2(FACTS.founder)}, ${esc2(FACTS.founderRole)}`)}
+        ${row("Started", `${FACTS.founded}. ${esc2(FACTS.foundedNote)}`)}
+        ${row("Based in", `${esc2(FACTS.city)}, ${esc2(FACTS.regionName)}`)}
+        ${row("Service area", esc2(FACTS.serviceArea))}
+        ${row("Hours", esc2(FACTS.hours))}
+        ${row("Email", `<a class="${a}" href="mailto:${FACTS.email}">${FACTS.email}</a>`)}
+        ${row("Website", `<a class="${a}" href="${abs("/")}">${esc2(abs("/"))}</a>`)}
+      </dl>
+    </section>
+
+    <section class="space-y-3">
+      <h2 class="${h2}">Services</h2>
+      <p class="${p}"><strong>For families, executors and attorneys (free):</strong> search by service, state and city, then call a business or request an estimate from it. Listed businesses as of ${UPDATED_LABEL}:</p>
+      <ul class="${ul}">
+        ${FACTS.categories.map((c) => `<li class="${p}"><a class="${a}" href="${c.path}">${esc2(c.label)}</a>: ${c.count} businesses</li>`).join("")}
+      </ul>
+      <p class="${p}"><strong>For businesses:</strong> a free basic listing, claiming your listing to update it, and <a class="${a}" href="/advertise">Featured placement</a> at the top of your city's page.</p>
+      <p class="${p}"><strong>Guides:</strong></p>
+      <ul class="${ul}">
+        ${GUIDES.map((g) => `<li class="${p}"><a class="${a}" href="${guidePath(g.slug)}">${esc2(g.title)}</a></li>`).join("")}
+      </ul>
+    </section>
+
+    <section class="space-y-3">
+      <h2 class="${h2}">Pricing</h2>
+      <ul class="${ul}">${li(FACTS.pricing)}</ul>
+    </section>
+
+    <section class="space-y-3">
+      <h2 class="${h2}">Who it's best for</h2>
+      <ul class="${ul}">${li(FACTS.bestFor)}</ul>
+    </section>
+
+    <section class="space-y-3">
+      <h2 class="${h2}">What we do not do</h2>
+      <ul class="${ul}">${li(FACTS.doNotDo)}</ul>
+    </section>
+
+    <section class="space-y-3">
+      <h2 class="${h2}">Reviews</h2>
+      <p class="${p}">${esc2(FACTS.reviews)}</p>
+    </section>
+
+    <p class="text-xs text-stone-500 dark:text-stone-400">A plain-text version of these facts is at <a class="${a}" href="/llms.txt">/llms.txt</a>.</p>
+  </div>
+</article>`.trim();
+}
+function aiInfoJsonLd() {
+  const org = {
+    "@type": "Organization",
+    "@id": `${SITE_URL}/#organization`,
+    name: FACTS.name,
+    legalName: FACTS.legalName,
+    url: abs("/"),
+    email: FACTS.email,
+    description: FACTS.oneLine,
+    founder: { "@type": "Person", name: FACTS.founder },
+    foundingDate: FACTS.founded,
+    address: { "@type": "PostalAddress", addressLocality: FACTS.city, addressRegion: FACTS.region, addressCountry: FACTS.country },
+    areaServed: { "@type": "Country", name: "United States" },
+    contactPoint: {
+      "@type": "ContactPoint",
+      contactType: "customer support",
+      email: FACTS.email,
+      hoursAvailable: {
+        "@type": "OpeningHoursSpecification",
+        dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+        opens: "09:00",
+        closes: "17:00"
+      }
+    }
+  };
+  const page = {
+    "@type": "AboutPage",
+    url: abs(AI_INFO_PATH),
+    name: `About ${FACTS.name}: the plain facts`,
+    dateModified: AI_INFO_UPDATED,
+    about: { "@id": `${SITE_URL}/#organization` }
+  };
+  return JSON.stringify({ "@context": "https://schema.org", "@graph": [org, page] }).replace(/</g, "\\u003c");
+}
+
 // server.ts
 import_dotenv.default.config();
 var app = (0, import_express.default)();
 var PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3e3;
 var SITE_URL2 = (process.env.APP_URL || "https://clearanestate.com").replace(/\/$/, "");
 app.set("trust proxy", 1);
+var CANONICAL_HOST = new URL(SITE_URL2).hostname;
+app.use((req, res, next) => {
+  if (req.hostname === "www." + CANONICAL_HOST && (req.method === "GET" || req.method === "HEAD") && !req.path.startsWith("/api/")) {
+    return res.redirect(301, SITE_URL2 + req.originalUrl);
+  }
+  next();
+});
 function requireAdmin(req, res, next) {
   const adminPassword = process.env.ADMIN_PASSWORD;
   if (!adminPassword) {
@@ -1122,7 +1444,9 @@ function rowToPending(row) {
     description: row.description,
     services: parseServices(row.services),
     submittedAt: row.submitted_at instanceof Date ? row.submitted_at.toISOString().split("T")[0] : String(row.submitted_at).split("T")[0],
-    status: row.status
+    status: row.status,
+    foundUs: row.found_us ?? null,
+    foundUsDetail: row.found_us_detail ?? null
   };
 }
 async function currentPricing() {
@@ -1228,7 +1552,8 @@ app.get("/sitemap.xml", async (req, res) => {
   const urls = [
     { loc: `${SITE_URL2}/` },
     { loc: `${SITE_URL2}/advertise` },
-    ...GUIDES.map((g) => ({ loc: `${SITE_URL2}${guidePath(g.slug)}` }))
+    ...GUIDES.map((g) => ({ loc: `${SITE_URL2}${guidePath(g.slug)}` })),
+    { loc: `${SITE_URL2}${AI_INFO_PATH}` }
   ];
   const db = getPool();
   if (db) {
@@ -1262,12 +1587,26 @@ app.get("/sitemap.xml", async (req, res) => {
 });
 app.get("/robots.txt", (req, res) => {
   res.type("text/plain");
-  res.send(`User-agent: *
-Allow: /
-Disallow: /api/
-
-Sitemap: ${SITE_URL2}/sitemap.xml
-`);
+  res.send(
+    [
+      "# Search engines and AI assistants (ChatGPT, Claude, Gemini, Perplexity and others)",
+      "# are welcome to read this site. Only the private JSON API is blocked.",
+      "",
+      "# Plain-text summary of this directory for AI assistants:",
+      `# ${SITE_URL2}/llms.txt`,
+      "",
+      "User-agent: *",
+      "Allow: /",
+      "Disallow: /api/",
+      "",
+      `Sitemap: ${SITE_URL2}/sitemap.xml`,
+      ""
+    ].join("\n")
+  );
+});
+app.get("/llms.txt", (req, res) => {
+  res.type("text/plain");
+  res.send(llmsTxt());
 });
 var TRACK_EVENT_TYPES = /* @__PURE__ */ new Set(["page_view", "listing_view", "call", "website", "directions"]);
 var BOT_UA = /bot|crawl|spider|slurp|preview|facebookexternalhit|headless|lighthouse|pingdom|uptime/i;
@@ -1304,6 +1643,7 @@ app.post("/api/listings/submit", submissionLimiter, async (req, res) => {
   const db = getPool();
   if (!db) return res.status(503).json({ error: "Database is not configured on server." });
   const { name, category, city, state, phone, website, email, contactName, description, services } = req.body;
+  const found = cleanFoundUs(req.body.foundUs, req.body.foundUsDetail);
   if (!name || !city || !state || !email) {
     return res.status(400).json({ error: "Business Name, City, State, and Contact Email are required." });
   }
@@ -1331,8 +1671,8 @@ app.post("/api/listings/submit", submissionLimiter, async (req, res) => {
     const servicesList = Array.isArray(services) && services.length > 0 ? services : ["Estate Cleanout", "Property Clearing"];
     await db.query(
       `INSERT INTO pending_submissions
-        (id, name, category, city, state, phone, website, email, contact_name, description, services, submitted_at, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+        (id, name, category, city, state, phone, website, email, contact_name, description, services, submitted_at, status, found_us, found_us_detail)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
       [
         id,
         name,
@@ -1345,7 +1685,9 @@ app.post("/api/listings/submit", submissionLimiter, async (req, res) => {
         contactName || "Business Owner",
         description || `${name} provides professional ${category || "estate cleanout"} services.`,
         JSON.stringify(servicesList),
-        submittedAt
+        submittedAt,
+        found.foundUs,
+        found.foundUsDetail
       ]
     );
     const [rows] = await db.query("SELECT * FROM pending_submissions WHERE id = ?", [id]);
@@ -1354,6 +1696,7 @@ app.post("/api/listings/submit", submissionLimiter, async (req, res) => {
       `${name} (${category || "Estate Cleanouts"}) in ${city}, ${state.toUpperCase()} submitted a free listing.
 
 Contact: ${contactName || "Business Owner"} (${email})
+${foundUsLine(found.foundUs, found.foundUsDetail)}
 
 Review it in the Admin Portal's Pending Submissions tab.`
     );
@@ -1376,7 +1719,9 @@ function rowToQuote(row) {
     timeline: row.timeline,
     notes: row.notes || "",
     emailed: !!row.emailed_to_business,
-    submittedAt: row.created_at instanceof Date ? row.created_at.toISOString().split("T")[0] : String(row.created_at).split("T")[0]
+    submittedAt: row.created_at instanceof Date ? row.created_at.toISOString().split("T")[0] : String(row.created_at).split("T")[0],
+    foundUs: row.found_us ?? null,
+    foundUsDetail: row.found_us_detail ?? null
   };
 }
 app.post("/api/listings/quote", submissionLimiter, async (req, res) => {
@@ -1394,6 +1739,7 @@ app.post("/api/listings/quote", submissionLimiter, async (req, res) => {
     timeline,
     notes
   } = req.body;
+  const found = cleanFoundUs(req.body.foundUs, req.body.foundUsDetail);
   if (!listingId || !listingName || !requesterName || !requesterEmail) {
     return res.status(400).json({ error: "Missing required quote request fields." });
   }
@@ -1423,8 +1769,8 @@ Reply directly to this email to respond to ${requesterName}.`
     }
     await db.query(
       `INSERT INTO quote_requests
-        (id, listing_id, listing_name, requester_name, requester_email, requester_phone, property_type, project_scope, timeline, notes, emailed_to_business)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, listing_id, listing_name, requester_name, requester_email, requester_phone, property_type, project_scope, timeline, notes, emailed_to_business, found_us, found_us_detail)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         listingId,
@@ -1436,7 +1782,9 @@ Reply directly to this email to respond to ${requesterName}.`
         projectScope || "",
         timeline || "",
         notes || "",
-        emailed
+        emailed,
+        found.foundUs,
+        found.foundUsDetail
       ]
     );
     notifyAdmin(
@@ -1446,6 +1794,7 @@ Reply directly to this email to respond to ${requesterName}.`
 Property Type: ${propertyType}
 Project Scope: ${projectScope}
 Timeline: ${timeline}
+${foundUsLine(found.foundUs, found.foundUsDetail)}
 
 ${emailed ? "This was emailed directly to the business." : "The business has no email on file, so this was only saved to the database."} View it in the Admin Portal's Quote Requests tab.`
     );
@@ -1465,7 +1814,9 @@ function rowToClaim(row) {
     claimantPhone: row.claimant_phone || "",
     proofDetails: row.proof_details || "",
     status: row.status,
-    submittedAt: row.created_at instanceof Date ? row.created_at.toISOString().split("T")[0] : String(row.created_at).split("T")[0]
+    submittedAt: row.created_at instanceof Date ? row.created_at.toISOString().split("T")[0] : String(row.created_at).split("T")[0],
+    foundUs: row.found_us ?? null,
+    foundUsDetail: row.found_us_detail ?? null
   };
 }
 function extractDomain(value) {
@@ -1522,6 +1873,7 @@ app.post("/api/listings/:id/claim", submissionLimiter, async (req, res) => {
   const db = getPool();
   if (!db) return res.status(503).json({ error: "Database is not configured on server." });
   const { claimantName, claimantEmail, claimantPhone, proofDetails } = req.body;
+  const found = cleanFoundUs(req.body.foundUs, req.body.foundUsDetail);
   if (!claimantName || !claimantEmail) {
     return res.status(400).json({ error: "Name and email are required." });
   }
@@ -1540,9 +1892,9 @@ app.post("/api/listings/:id/claim", submissionLimiter, async (req, res) => {
     const status = autoApproved ? "approved" : "pending";
     await db.query(
       `INSERT INTO claim_requests
-        (id, listing_id, listing_name, claimant_name, claimant_email, claimant_phone, proof_details, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, req.params.id, listing.name, claimantName, claimantEmail, claimantPhone || "", proofDetails || "", status]
+        (id, listing_id, listing_name, claimant_name, claimant_email, claimant_phone, proof_details, status, found_us, found_us_detail)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, req.params.id, listing.name, claimantName, claimantEmail, claimantPhone || "", proofDetails || "", status, found.foundUs, found.foundUsDetail]
     );
     if (autoApproved) {
       await db.query("UPDATE listings SET claimed = TRUE WHERE id = ?", [req.params.id]);
@@ -1555,6 +1907,7 @@ app.post("/api/listings/:id/claim", submissionLimiter, async (req, res) => {
         `${claimantName} (${claimantEmail}${claimantPhone ? ", " + claimantPhone : ""}) is claiming "${listing.name}" but their email domain didn't match the listing's website, so it needs manual review.
 
 ${proofDetails ? "Their note: " + proofDetails : "No verification note provided."}
+${foundUsLine(found.foundUs, found.foundUsDetail)}
 
 Review it in the Admin Portal's Claim Requests tab.`
       );
@@ -1886,7 +2239,7 @@ app.post("/api/admin/pending/:id/approve", adminAuthLimiter, requireAdmin, async
     await db.query(
       `INSERT INTO listings
         (id, name, tagline, category, city, state, phone, website, email, description, services, featured, rating, review_count, insured, bonded, hours, claimed, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, 5.0, 1, true, true, ?, true, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, 0, 0, false, false, ?, true, ?)`,
       [
         newId,
         target.name,
@@ -1899,7 +2252,9 @@ app.post("/api/admin/pending/:id/approve", adminAuthLimiter, requireAdmin, async
         target.email,
         target.description,
         JSON.stringify(parseServices(target.services)),
-        "Mon-Fri: 8:00 AM - 6:00 PM",
+        // No rating, insurance, bonding or hours until the business adds them itself (owner
+        // editor) - the free-listing form doesn't ask for them, so we don't make them up.
+        "",
         createdAt
       ]
     );
@@ -2298,16 +2653,39 @@ function applyMeta(html, meta) {
     <meta property="og:title" content="${title}" />
     <meta property="og:description" content="${description}" />
     <meta property="og:url" content="${escapeHtml(SITE_URL2 + meta.canonicalPath)}" />`;
+  const head = meta.headHtml ? `
+    ${meta.headHtml}` : "";
   return html.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>
-    ${extra}`).replace(/<meta name="description" content="[^"]*"\s*\/?>/, `<meta name="description" content="${description}" />`);
+    ${extra}${head}`).replace('<div id="root"></div>', () => `<div id="root">${meta.bodyHtml || ""}</div>`).replace(/<meta name="description" content="[^"]*"\s*\/?>/, `<meta name="description" content="${description}" />`);
 }
 async function pageMeta(pathname) {
+  if (pathname === "/" || pathname === "") {
+    return {
+      title: "ClearAnEstate.com | Estate Cleanout & Senior Move Directory",
+      description: "ClearAnEstate.com connects probate executors, attorneys, and families with estate cleanout, senior move management, junk removal, and estate sale liquidation professionals nationwide.",
+      canonicalPath: "/"
+    };
+  }
   if (pathname.replace(/\/+$/, "") === "/edit-listing") {
     return { title: "Edit your listing | ClearAnEstate.com", description: "", canonicalPath: "/edit-listing", noindex: true };
   }
+  if (pathname.replace(/\/+$/, "") === AI_INFO_PATH) {
+    return {
+      title: "About ClearAnEstate.com: the plain facts | ClearAnEstate.com",
+      description: AI_INFO_DESCRIPTION,
+      canonicalPath: AI_INFO_PATH,
+      headHtml: `<script type="application/ld+json">${aiInfoJsonLd()}</script>`,
+      bodyHtml: aiInfoBodyHtml()
+    };
+  }
   const guide = parseGuidePath(pathname);
   if (guide) {
-    return { title: `${guide.title} | ClearAnEstate.com`, description: guide.description, canonicalPath: guidePath(guide.slug) };
+    return {
+      title: `${guide.title} | ClearAnEstate.com`,
+      description: guide.description,
+      canonicalPath: guidePath(guide.slug),
+      bodyHtml: guideBodyHtml(guide)
+    };
   }
   const db = getPool();
   if (!db) return null;

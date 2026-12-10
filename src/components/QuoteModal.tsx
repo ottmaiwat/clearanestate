@@ -4,6 +4,7 @@ import { X, Send, CheckCircle2, Calendar, MapPin, Mail, Phone, Home, AlertTriang
 import { motion } from 'motion/react';
 import { submitQuoteRequest } from '../lib/api';
 import { HoneypotField } from './HoneypotField';
+import { FoundUsFields } from './FoundUsFields';
 
 interface QuoteModalProps {
   listing: Listing | null;
@@ -22,6 +23,8 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({ listing, onClose }) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deliveryStatus, setDeliveryStatus] = useState<'emailed' | 'saved-only' | 'demo-only'>('saved-only');
   const [hp, setHp] = useState('');
+  const [foundUs, setFoundUs] = useState('');
+  const [foundUsDetail, setFoundUsDetail] = useState('');
 
   if (!listing) return null;
 
@@ -45,6 +48,8 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({ listing, onClose }) => {
         projectScope,
         timeline,
         notes,
+        foundUs,
+        foundUsDetail,
         hp,
       });
       setDeliveryStatus(result.emailed ? 'emailed' : 'saved-only');
@@ -219,6 +224,8 @@ export const QuoteModal: React.FC<QuoteModalProps> = ({ listing, onClose }) => {
                 id="quote-notes-textarea"
               />
             </div>
+
+            <FoundUsFields idPrefix="quote" value={foundUs} detail={foundUsDetail} onChange={setFoundUs} onDetailChange={setFoundUsDetail} />
 
             <div className="pt-2 flex items-center justify-end gap-3 border-t border-stone-200 dark:border-stone-800">
               <button

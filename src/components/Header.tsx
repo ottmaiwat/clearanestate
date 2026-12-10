@@ -52,7 +52,7 @@ export const Header: React.FC<HeaderProps> = ({
               </span>
             </div>
             <p className="text-xs text-stone-600 dark:text-stone-400 hidden sm:block font-serif italic">
-              Verified Estate Cleanouts, Senior Downsizing & Liquidation Pros
+              Estate Cleanouts, Senior Downsizing & Liquidation Pros
             </p>
           </div>
         </Link>

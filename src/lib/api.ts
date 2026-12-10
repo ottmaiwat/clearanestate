@@ -19,7 +19,7 @@ export async function fetchLiveListings(): Promise<Listing[]> {
   return parseJsonOrThrow(res);
 }
 
-export type SubmitListingPayload = Omit<PendingSubmission, 'id' | 'submittedAt' | 'status'> & { hp?: string };
+export type SubmitListingPayload = Omit<PendingSubmission, 'id' | 'submittedAt' | 'status'> & { foundUs?: string; foundUsDetail?: string; hp?: string };
 
 export async function submitListing(payload: SubmitListingPayload): Promise<PendingSubmission> {
   const res = await fetch('/api/listings/submit', {
@@ -120,6 +120,8 @@ export type QuoteRequestPayload = {
   projectScope: string;
   timeline: string;
   notes?: string;
+  foundUs?: string;
+  foundUsDetail?: string;
   hp?: string;
 };
 
@@ -157,6 +159,8 @@ export type ClaimRequestPayload = {
   claimantEmail: string;
   claimantPhone?: string;
   proofDetails?: string;
+  foundUs?: string;
+  foundUsDetail?: string;
   hp?: string;
 };
 

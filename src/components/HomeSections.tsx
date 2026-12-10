@@ -80,7 +80,7 @@ export const GuidesSection: React.FC = () => (
       <BookOpen className="w-5 h-5 text-amber-600" />
       Guides for Families &amp; Executors
     </h2>
-    <ul className="grid sm:grid-cols-3 gap-3">
+    <ul className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
       {GUIDES.map((g) => (
         <li key={g.slug}>
           <Link

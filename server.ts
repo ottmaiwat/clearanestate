@@ -13,8 +13,10 @@ import { verifyEditToken, editLinkUrl, EDIT_LINK_DAYS } from './ownerLinks';
 import { UPLOAD_DIR, MAX_LOGOS, MAX_PHOTOS, PhotoKind, PhotoRow, photoUrl, decodeImage, savePhotoFile, deletePhotoFile, newPhotoId } from './photos';
 import { listingPath } from './src/lib/slug';
 import { badgeHtml } from './src/lib/badge';
-import { GUIDES, guidePath, parseGuidePath } from './src/lib/guides';
+import { GUIDES, guideBodyHtml, guidePath, parseGuidePath } from './src/lib/guides';
 import { landingPaths, parseLandingPath, citySlug, landingTitle, landingDescription } from './src/lib/locations';
+import { cleanFoundUs, foundUsLine } from './src/lib/foundUs';
+import { AI_INFO_PATH, AI_INFO_DESCRIPTION, aiInfoBodyHtml, aiInfoJsonLd, llmsTxt } from './src/lib/aiInfo';
 import { pricingFor, dollars, CITY_CAP } from './src/lib/pricing';
 
 dotenv.config();
@@ -30,6 +32,17 @@ const SITE_URL = (process.env.APP_URL || 'https://clearanestate.com').replace(/\
 // in X-Forwarded-For - trust the first hop so rate limiting keys off the actual visitor,
 // not the proxy's own address.
 app.set('trust proxy', 1);
+
+// One address for every page: www.clearanestate.com sends visitors and search engines to
+// clearanestate.com, so the same page isn't indexed twice. Page requests only - the API
+// (Stripe webhooks, forms) is never redirected.
+const CANONICAL_HOST = new URL(SITE_URL).hostname;
+app.use((req, res, next) => {
+  if (req.hostname === 'www.' + CANONICAL_HOST && (req.method === 'GET' || req.method === 'HEAD') && !req.path.startsWith('/api/')) {
+    return res.redirect(301, SITE_URL + req.originalUrl);
+  }
+  next();
+});
 
 // SSL/HTTPS is handled by cPanel/Apache reverse proxy, so we don't force it in Express
 
@@ -359,6 +372,8 @@ function rowToPending(row: any) {
         ? row.submitted_at.toISOString().split('T')[0]
         : String(row.submitted_at).split('T')[0],
     status: row.status,
+    foundUs: row.found_us ?? null,
+    foundUsDetail: row.found_us_detail ?? null,
   };
 }
 
@@ -493,6 +508,7 @@ app.get('/sitemap.xml', async (req, res) => {
     { loc: `${SITE_URL}/` },
     { loc: `${SITE_URL}/advertise` },
     ...GUIDES.map((g) => ({ loc: `${SITE_URL}${guidePath(g.slug)}` })),
+    { loc: `${SITE_URL}${AI_INFO_PATH}` },
   ];
 
   const db = getPool();
@@ -535,7 +551,28 @@ app.get('/sitemap.xml', async (req, res) => {
 // Public: robots.txt - allow everything except the JSON API, and point crawlers at the sitemap.
 app.get('/robots.txt', (req, res) => {
   res.type('text/plain');
-  res.send(`User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${SITE_URL}/sitemap.xml\n`);
+  res.send(
+    [
+      '# Search engines and AI assistants (ChatGPT, Claude, Gemini, Perplexity and others)',
+      '# are welcome to read this site. Only the private JSON API is blocked.',
+      '',
+      '# Plain-text summary of this directory for AI assistants:',
+      `# ${SITE_URL}/llms.txt`,
+      '',
+      'User-agent: *',
+      'Allow: /',
+      'Disallow: /api/',
+      '',
+      `Sitemap: ${SITE_URL}/sitemap.xml`,
+      '',
+    ].join('\n')
+  );
+});
+
+// Public: llms.txt - plain-text facts for AI assistants, built from src/lib/aiInfo.ts.
+app.get('/llms.txt', (req, res) => {
+  res.type('text/plain');
+  res.send(llmsTxt());
 });
 
 // ---- First-party traffic tracking ----
@@ -594,6 +631,7 @@ app.post('/api/listings/submit', submissionLimiter, async (req, res) => {
   if (!db) return res.status(503).json({ error: 'Database is not configured on server.' });
 
   const { name, category, city, state, phone, website, email, contactName, description, services } = req.body;
+  const found = cleanFoundUs(req.body.foundUs, req.body.foundUsDetail);
 
   if (!name || !city || !state || !email) {
     return res.status(400).json({ error: 'Business Name, City, State, and Contact Email are required.' });
@@ -625,8 +663,8 @@ app.post('/api/listings/submit', submissionLimiter, async (req, res) => {
 
     await db.query(
       `INSERT INTO pending_submissions
-        (id, name, category, city, state, phone, website, email, contact_name, description, services, submitted_at, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+        (id, name, category, city, state, phone, website, email, contact_name, description, services, submitted_at, status, found_us, found_us_detail)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
       [
         id,
         name,
@@ -640,13 +678,15 @@ app.post('/api/listings/submit', submissionLimiter, async (req, res) => {
         description || `${name} provides professional ${category || 'estate cleanout'} services.`,
         JSON.stringify(servicesList),
         submittedAt,
+        found.foundUs,
+        found.foundUsDetail,
       ]
     );
 
     const [rows] = await db.query('SELECT * FROM pending_submissions WHERE id = ?', [id]);
     notifyAdmin(
       `New Listing Submission: ${name}`,
-      `${name} (${category || 'Estate Cleanouts'}) in ${city}, ${state.toUpperCase()} submitted a free listing.\n\nContact: ${contactName || 'Business Owner'} (${email})\n\nReview it in the Admin Portal's Pending Submissions tab.`
+      `${name} (${category || 'Estate Cleanouts'}) in ${city}, ${state.toUpperCase()} submitted a free listing.\n\nContact: ${contactName || 'Business Owner'} (${email})\n${foundUsLine(found.foundUs, found.foundUsDetail)}\n\nReview it in the Admin Portal's Pending Submissions tab.`
     );
     res.status(201).json(rowToPending((rows as any[])[0]));
   } catch (err: any) {
@@ -672,6 +712,8 @@ function rowToQuote(row: any) {
       row.created_at instanceof Date
         ? row.created_at.toISOString().split('T')[0]
         : String(row.created_at).split('T')[0],
+    foundUs: row.found_us ?? null,
+    foundUsDetail: row.found_us_detail ?? null,
   };
 }
 
@@ -692,6 +734,7 @@ app.post('/api/listings/quote', submissionLimiter, async (req, res) => {
     timeline,
     notes,
   } = req.body;
+  const found = cleanFoundUs(req.body.foundUs, req.body.foundUsDetail);
 
   if (!listingId || !listingName || !requesterName || !requesterEmail) {
     return res.status(400).json({ error: 'Missing required quote request fields.' });
@@ -717,8 +760,8 @@ app.post('/api/listings/quote', submissionLimiter, async (req, res) => {
 
     await db.query(
       `INSERT INTO quote_requests
-        (id, listing_id, listing_name, requester_name, requester_email, requester_phone, property_type, project_scope, timeline, notes, emailed_to_business)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, listing_id, listing_name, requester_name, requester_email, requester_phone, property_type, project_scope, timeline, notes, emailed_to_business, found_us, found_us_detail)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         listingId,
@@ -731,12 +774,14 @@ app.post('/api/listings/quote', submissionLimiter, async (req, res) => {
         timeline || '',
         notes || '',
         emailed,
+        found.foundUs,
+        found.foundUsDetail,
       ]
     );
 
     notifyAdmin(
       `New Estimate Request for ${listingName}`,
-      `${requesterName} (${requesterEmail}${requesterPhone ? ', ' + requesterPhone : ''}) requested an estimate from ${listingName}.\n\nProperty Type: ${propertyType}\nProject Scope: ${projectScope}\nTimeline: ${timeline}\n\n${emailed ? 'This was emailed directly to the business.' : 'The business has no email on file, so this was only saved to the database.'} View it in the Admin Portal's Quote Requests tab.`
+      `${requesterName} (${requesterEmail}${requesterPhone ? ', ' + requesterPhone : ''}) requested an estimate from ${listingName}.\n\nProperty Type: ${propertyType}\nProject Scope: ${projectScope}\nTimeline: ${timeline}\n${foundUsLine(found.foundUs, found.foundUsDetail)}\n\n${emailed ? 'This was emailed directly to the business.' : 'The business has no email on file, so this was only saved to the database.'} View it in the Admin Portal's Quote Requests tab.`
     );
 
     res.status(201).json({ ok: true, emailed });
@@ -760,6 +805,8 @@ function rowToClaim(row: any) {
       row.created_at instanceof Date
         ? row.created_at.toISOString().split('T')[0]
         : String(row.created_at).split('T')[0],
+    foundUs: row.found_us ?? null,
+    foundUsDetail: row.found_us_detail ?? null,
   };
 }
 
@@ -829,6 +876,7 @@ app.post('/api/listings/:id/claim', submissionLimiter, async (req, res) => {
   if (!db) return res.status(503).json({ error: 'Database is not configured on server.' });
 
   const { claimantName, claimantEmail, claimantPhone, proofDetails } = req.body;
+  const found = cleanFoundUs(req.body.foundUs, req.body.foundUsDetail);
 
   if (!claimantName || !claimantEmail) {
     return res.status(400).json({ error: 'Name and email are required.' });
@@ -853,9 +901,9 @@ app.post('/api/listings/:id/claim', submissionLimiter, async (req, res) => {
 
     await db.query(
       `INSERT INTO claim_requests
-        (id, listing_id, listing_name, claimant_name, claimant_email, claimant_phone, proof_details, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, req.params.id, listing.name, claimantName, claimantEmail, claimantPhone || '', proofDetails || '', status]
+        (id, listing_id, listing_name, claimant_name, claimant_email, claimant_phone, proof_details, status, found_us, found_us_detail)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, req.params.id, listing.name, claimantName, claimantEmail, claimantPhone || '', proofDetails || '', status, found.foundUs, found.foundUsDetail]
     );
 
     if (autoApproved) {
@@ -866,7 +914,7 @@ app.post('/api/listings/:id/claim', submissionLimiter, async (req, res) => {
     } else {
       notifyAdmin(
         `Claim Request Needs Review: ${listing.name}`,
-        `${claimantName} (${claimantEmail}${claimantPhone ? ', ' + claimantPhone : ''}) is claiming "${listing.name}" but their email domain didn't match the listing's website, so it needs manual review.\n\n${proofDetails ? 'Their note: ' + proofDetails : 'No verification note provided.'}\n\nReview it in the Admin Portal's Claim Requests tab.`
+        `${claimantName} (${claimantEmail}${claimantPhone ? ', ' + claimantPhone : ''}) is claiming "${listing.name}" but their email domain didn't match the listing's website, so it needs manual review.\n\n${proofDetails ? 'Their note: ' + proofDetails : 'No verification note provided.'}\n${foundUsLine(found.foundUs, found.foundUsDetail)}\n\nReview it in the Admin Portal's Claim Requests tab.`
       );
     }
 
@@ -1249,7 +1297,7 @@ app.post('/api/admin/pending/:id/approve', adminAuthLimiter, requireAdmin, async
     await db.query(
       `INSERT INTO listings
         (id, name, tagline, category, city, state, phone, website, email, description, services, featured, rating, review_count, insured, bonded, hours, claimed, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, 5.0, 1, true, true, ?, true, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, 0, 0, false, false, ?, true, ?)`,
       [
         newId,
         target.name,
@@ -1262,7 +1310,9 @@ app.post('/api/admin/pending/:id/approve', adminAuthLimiter, requireAdmin, async
         target.email,
         target.description,
         JSON.stringify(parseServices(target.services)),
-        'Mon-Fri: 8:00 AM - 6:00 PM',
+        // No rating, insurance, bonding or hours until the business adds them itself (owner
+        // editor) - the free-listing form doesn't ask for them, so we don't make them up.
+        '',
         createdAt,
       ]
     );
@@ -1749,6 +1799,10 @@ interface PageMeta {
   notFound?: boolean;
   // Private pages (owner edit links): served normally but kept out of search results.
   noindex?: boolean;
+  // Extra tags for <head> (JSON-LD) and ready-made page content for crawlers that don't
+  // run JavaScript. React replaces the content when it starts.
+  headHtml?: string;
+  bodyHtml?: string;
 }
 
 function escapeHtml(s: string): string {
@@ -1764,19 +1818,44 @@ function applyMeta(html: string, meta: PageMeta): string {
       `    <meta property="og:title" content="${title}" />\n` +
       `    <meta property="og:description" content="${description}" />\n` +
       `    <meta property="og:url" content="${escapeHtml(SITE_URL + meta.canonicalPath)}" />`;
+  const head = meta.headHtml ? `\n    ${meta.headHtml}` : '';
   return html
-    .replace(/<title>[^<]*<\/title>/, `<title>${title}</title>\n    ${extra}`)
+    .replace(/<title>[^<]*<\/title>/, `<title>${title}</title>\n    ${extra}${head}`)
+    .replace('<div id="root"></div>', () => `<div id="root">${meta.bodyHtml || ''}</div>`)
     .replace(/<meta name="description" content="[^"]*"\s*\/?>/, `<meta name="description" content="${description}" />`);
 }
 
 async function pageMeta(pathname: string): Promise<PageMeta | null> {
+  if (pathname === '/' || pathname === '') {
+    return {
+      title: 'ClearAnEstate.com | Estate Cleanout & Senior Move Directory',
+      description:
+        'ClearAnEstate.com connects probate executors, attorneys, and families with estate cleanout, senior move management, junk removal, and estate sale liquidation professionals nationwide.',
+      canonicalPath: '/',
+    };
+  }
   if (pathname.replace(/\/+$/, '') === '/edit-listing') {
     return { title: 'Edit your listing | ClearAnEstate.com', description: '', canonicalPath: '/edit-listing', noindex: true };
   }
 
+  if (pathname.replace(/\/+$/, '') === AI_INFO_PATH) {
+    return {
+      title: 'About ClearAnEstate.com: the plain facts | ClearAnEstate.com',
+      description: AI_INFO_DESCRIPTION,
+      canonicalPath: AI_INFO_PATH,
+      headHtml: `<script type="application/ld+json">${aiInfoJsonLd()}</script>`,
+      bodyHtml: aiInfoBodyHtml(),
+    };
+  }
+
   const guide = parseGuidePath(pathname);
   if (guide) {
-    return { title: `${guide.title} | ClearAnEstate.com`, description: guide.description, canonicalPath: guidePath(guide.slug) };
+    return {
+      title: `${guide.title} | ClearAnEstate.com`,
+      description: guide.description,
+      canonicalPath: guidePath(guide.slug),
+      bodyHtml: guideBodyHtml(guide),
+    };
   }
 
   const db = getPool();

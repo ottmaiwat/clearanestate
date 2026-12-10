@@ -361,6 +361,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     </div>
                   </div>
                   <p className="text-stone-700 dark:text-stone-300">{sub.description}</p>
+                  {sub.foundUs && (
+                    <p className="text-xs text-stone-500 dark:text-stone-400 mt-2">
+                      Found us: {sub.foundUs}{sub.foundUsDetail ? ` (typed: "${sub.foundUsDetail}")` : ''}
+                    </p>
+                  )}
                 </motion.div>
               ))
             )}
@@ -480,6 +485,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <h3 className="text-lg font-bold text-stone-900 dark:text-stone-100">{quote.listingName}</h3>
                     <p className="text-stone-600 dark:text-stone-400">From: {quote.requesterName} ({quote.requesterEmail})</p>
                     <p className="text-stone-700 dark:text-stone-300 mt-2">{quote.notes}</p>
+                    {quote.foundUs && (
+                    <p className="text-xs text-stone-500 dark:text-stone-400 mt-2">
+                      Found us: {quote.foundUs}{quote.foundUsDetail ? ` (typed: "${quote.foundUsDetail}")` : ''}
+                    </p>
+                  )}
                     <p className="text-xs text-stone-500 dark:text-stone-400 mt-2">
                       {quote.emailed ? '✓ Emailed to business' : 'Not yet emailed'}
                     </p>
@@ -506,6 +516,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <h3 className="text-lg font-bold text-stone-900 dark:text-stone-100">{claim.listingName}</h3>
                       <p className="text-stone-600 dark:text-stone-400">{claim.claimantName} ({claim.claimantEmail})</p>
                       {claim.proofDetails && <p className="text-stone-700 dark:text-stone-300 mt-2">{claim.proofDetails}</p>}
+                      {claim.foundUs && (
+                    <p className="text-xs text-stone-500 dark:text-stone-400 mt-2">
+                      Found us: {claim.foundUs}{claim.foundUsDetail ? ` (typed: "${claim.foundUsDetail}")` : ''}
+                    </p>
+                  )}
                     </div>
                     {claim.status === 'pending' && (
                       <div className="flex gap-2">

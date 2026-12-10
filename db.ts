@@ -181,6 +181,22 @@ export function ensureSchema(): Promise<void> {
     if (!existing.has('featured_email')) {
       await db.query('ALTER TABLE listings ADD COLUMN featured_email VARCHAR(255) NULL DEFAULT NULL');
     }
+
+    // "How did you find us?" answers on the three public forms (new columns only, so
+    // existing rows keep their data). found_us_detail is only filled for the AI option.
+    for (const table of ['quote_requests', 'pending_submissions', 'claim_requests']) {
+      const [tableCols] = await db.query(
+        'SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
+        [table]
+      );
+      const have = new Set((tableCols as any[]).map((c) => c.COLUMN_NAME));
+      if (!have.has('found_us')) {
+        await db.query(`ALTER TABLE ${table} ADD COLUMN found_us VARCHAR(100) NULL DEFAULT NULL`);
+      }
+      if (!have.has('found_us_detail')) {
+        await db.query(`ALTER TABLE ${table} ADD COLUMN found_us_detail VARCHAR(500) NULL DEFAULT NULL`);
+      }
+    }
   })();
 
   return schemaReady;
