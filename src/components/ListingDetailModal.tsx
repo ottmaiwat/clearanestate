@@ -168,7 +168,7 @@ export const ListingDetailModal: React.FC<ListingDetailModalProps> = ({
               <div>
                 <span className="text-xs text-stone-500 dark:text-stone-400 block">Experience</span>
                 <span className="font-semibold text-sm mt-0.5 block">
-                  {listing.yearsInBusiness ? `${listing.yearsInBusiness}+ Years in Business` : 'Established Local Pro'}
+                  {listing.yearsInBusiness ? `${listing.yearsInBusiness}+ Years in Business` : 'Not listed'}
                 </span>
               </div>
             </div>

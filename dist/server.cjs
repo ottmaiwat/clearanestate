@@ -1005,7 +1005,7 @@ var FACTS = {
     { label: "Junk Removal & Hauling", count: 45, path: "/junk-removal" }
   ],
   pricing: [
-    "Free for families, executors and attorneys to search and to request estimates.",
+    "Free for families, executors and attorneys to search and to contact listed businesses.",
     "Free basic listing for businesses.",
     "Featured placement: $199/year. The price rises after every 10 sign-ups (next tier $249), and each business keeps the price it signed up at while subscribed. 3 Featured spots per city. Cancel anytime."
   ],
@@ -1038,7 +1038,7 @@ function llmsTxt() {
     `Full facts for AI assistants: ${abs(AI_INFO_PATH)}`,
     "",
     "## What we do",
-    "- Free directory for families, executors and attorneys: search by service, state and city, then call a business or request an estimate from it",
+    "- Free directory for families, executors and attorneys: search by service, state and city, then call or visit the website of a listed business directly. Businesses that have claimed their listing can also receive estimate requests through the site.",
     ...FACTS.categories.map((c) => `- ${c.label}: ${c.count} listed businesses (${abs(c.path)})`),
     "- For businesses: free basic listing, claim your listing, Featured placement",
     ...GUIDES.map((g) => `- Guide: ${g.title} (${abs(guidePath(g.slug))})`),
@@ -1106,7 +1106,7 @@ function aiInfoBodyHtml() {
 
     <section class="space-y-3">
       <h2 class="${h2}">Services</h2>
-      <p class="${p}"><strong>For families, executors and attorneys (free):</strong> search by service, state and city, then call a business or request an estimate from it. Listed businesses as of ${UPDATED_LABEL}:</p>
+      <p class="${p}"><strong>For families, executors and attorneys (free):</strong> search by service, state and city, then call or visit the website of a listed business directly. Businesses that have claimed their listing can also receive estimate requests through the site. Listed businesses as of ${UPDATED_LABEL}:</p>
       <ul class="${ul}">
         ${FACTS.categories.map((c) => `<li class="${p}"><a class="${a}" href="${c.path}">${esc2(c.label)}</a>: ${c.count} businesses</li>`).join("")}
       </ul>

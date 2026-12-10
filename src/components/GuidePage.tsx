@@ -79,7 +79,7 @@ export const GuidePage: React.FC<{ guide: Guide }> = ({ guide }) => {
         <div className="bg-stone-900 dark:bg-stone-800 text-stone-50 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <p className="font-serif font-bold text-lg">Ready to get quotes?</p>
-            <p className="text-sm text-stone-300">Pick your state and city, then call or request a free estimate. Free to use, no sign-up.</p>
+            <p className="text-sm text-stone-300">Pick your state and city, then call or visit a company’s website. Free to use, no sign-up.</p>
           </div>
           <Link
             to={servicePath(guide.serviceSlug)}

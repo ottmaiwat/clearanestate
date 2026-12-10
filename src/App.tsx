@@ -672,7 +672,7 @@ export default function App() {
 
                 <p className="text-sm sm:text-base text-stone-600 dark:text-stone-300 max-w-2xl mx-auto font-serif">
                   {landingListings.length > 0
-                    ? `${landingListings.length} ${landing.stateCode ? 'local ' : ''}${landingListings.length === 1 ? 'company' : 'companies'} listed${landing.stateCode ? '' : '. Pick your state below to see the ones near you'}. Compare services, then call, visit their website, or request a free estimate. Free to use, no sign-up.`
+                    ? `${landingListings.length} ${landing.stateCode ? 'local ' : ''}${landingListings.length === 1 ? 'company' : 'companies'} listed${landing.stateCode ? '' : '. Pick your state below to see the ones near you'}. Compare services, then call or visit their website. Free to use, no sign-up.`
                     : 'We don’t have listings for this area yet. Browse nearby areas below, or add your business for free.'}
                 </p>
               </>
