@@ -829,7 +829,7 @@ export default function App() {
           <div className="flex items-center justify-between mb-4">
             <span className="text-xs font-mono font-bold uppercase tracking-wider text-stone-500">
               Showing {visibleListings.length}
-              {remainingCount > 0 ? ` of ${sortedListings.length}` : ''} Price Tag Listings {showFavoritesOnly ? '(Bookmarked)' : ''}
+              {remainingCount > 0 ? ` of ${sortedListings.length}` : ''} {sortedListings.length === 1 ? 'listing' : 'listings'}{showFavoritesOnly ? ' (saved)' : ''}
             </span>
 
             {showFavoritesOnly && (
