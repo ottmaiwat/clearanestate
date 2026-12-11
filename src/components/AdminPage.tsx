@@ -28,6 +28,7 @@ import { adminLogin, BulkImportRow, BulkImportResult, Subscription, sendTestEmai
 import { listingPath } from '../lib/slug';
 import { toCsv, downloadCsv } from '../lib/csv';
 import { TrafficPanel } from './TrafficPanel';
+import { FoundUsPanel } from './FoundUsPanel';
 import { ThemeToggle } from './ThemeToggle';
 import { MonthlyReportsPanel } from './MonthlyReportsPanel';
 import { PhotosPanel } from './PhotosPanel';
@@ -764,7 +765,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         )}
 
         {activeTab === 'photos' && <PhotosPanel adminPassword={adminPassword} dbConfigured={dbConfigured} />}
-        {activeTab === 'stats' && <TrafficPanel adminPassword={adminPassword} dbConfigured={dbConfigured} />}
+        {activeTab === 'stats' && (
+          <div className="space-y-10">
+            <TrafficPanel adminPassword={adminPassword} dbConfigured={dbConfigured} />
+            <FoundUsPanel adminPassword={adminPassword} dbConfigured={dbConfigured} />
+          </div>
+        )}
       </div>
     </div>
   );

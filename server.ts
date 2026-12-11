@@ -15,7 +15,7 @@ import { listingPath } from './src/lib/slug';
 import { badgeHtml } from './src/lib/badge';
 import { GUIDES, guideBodyHtml, guidePath, parseGuidePath } from './src/lib/guides';
 import { landingPaths, parseLandingPath, citySlug, landingTitle, landingDescription } from './src/lib/locations';
-import { cleanFoundUs, foundUsLine } from './src/lib/foundUs';
+import { cleanFoundUs, foundUsLine, FOUND_US_OPTIONS, FOUND_US_AI } from './src/lib/foundUs';
 import { AI_INFO_PATH, AI_INFO_DESCRIPTION, aiInfoBodyHtml, aiInfoJsonLd, llmsTxt } from './src/lib/aiInfo';
 import { pricingFor, dollars, CITY_CAP } from './src/lib/pricing';
 import { checkSubmission } from './submissionChecks';
@@ -102,6 +102,14 @@ function isHoneypotTripped(req: express.Request): boolean {
 
 // Best-effort heads-up email to the site admin so new items don't sit invisible until
 // someone happens to open the Admin Portal. Never blocks or fails the caller's request.
+// Keep each form's "How did you find us?" answer for the monthly count. Never blocks the form.
+function logFoundUs(form: 'quote' | 'claim' | 'listing', found: { foundUs: string | null; foundUsDetail: string | null }): void {
+  const db = getPool();
+  if (!db) return;
+  db.query('INSERT INTO found_us_answers (form, found_us, found_us_detail) VALUES (?, ?, ?)', [form, found.foundUs, found.foundUsDetail])
+    .catch((err) => console.error('Failed to record found-us answer:', err));
+}
+
 function notifyAdmin(subject: string, text: string): void {
   const to = process.env.ADMIN_NOTIFICATION_EMAIL;
   if (!to) return;
@@ -684,6 +692,7 @@ app.post('/api/listings/submit', submissionLimiter, async (req, res) => {
         found.foundUsDetail,
       ]
     );
+    logFoundUs('listing', found);
 
     const [rows] = await db.query('SELECT * FROM pending_submissions WHERE id = ?', [id]);
     res.status(201).json(rowToPending((rows as any[])[0]));
@@ -786,6 +795,7 @@ app.post('/api/listings/quote', submissionLimiter, async (req, res) => {
         found.foundUsDetail,
       ]
     );
+    logFoundUs('quote', found);
 
     notifyAdmin(
       `New Estimate Request for ${listingName}`,
@@ -924,6 +934,7 @@ app.post('/api/listings/:id/claim', submissionLimiter, async (req, res) => {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [id, req.params.id, listing.name, claimantName, claimantEmail, claimantPhone || '', proofDetails || '', status, found.foundUs, found.foundUsDetail]
     );
+    logFoundUs('claim', found);
 
     if (autoApproved) {
       await db.query('UPDATE listings SET claimed = TRUE WHERE id = ?', [req.params.id]);
@@ -1895,6 +1906,54 @@ app.get('/api/admin/quotes', adminAuthLimiter, requireAdmin, async (req, res) =>
   } catch (err: any) {
     console.error('Error fetching quote requests:', err);
     res.status(500).json({ error: 'Failed to fetch quote requests.', details: err.message });
+  }
+});
+
+// Admin: "How did you find us?" answers for one month (YYYY-MM, default this month),
+// counted per answer, plus what people typed when they picked the AI option.
+app.get('/api/admin/found-us', adminAuthLimiter, requireAdmin, async (req, res) => {
+  const db = getPool();
+  if (!db) return res.status(503).json({ error: 'Database is not configured on server.' });
+
+  const now = new Date();
+  const requested = String(req.query.month || '');
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(requested)
+    ? requested
+    : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const [y, m] = month.split('-').map(Number);
+  const start = `${month}-01`;
+  const end = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
+
+  try {
+    await ensureSchema();
+    const [rows] = await db.query(
+      'SELECT form, found_us, found_us_detail, created_at FROM found_us_answers WHERE created_at >= ? AND created_at < ? ORDER BY created_at DESC',
+      [start, end]
+    );
+    const [monthRows] = await db.query(
+      "SELECT DISTINCT DATE_FORMAT(created_at, '%Y-%m') AS month FROM found_us_answers ORDER BY month DESC"
+    );
+    const list = rows as any[];
+    const tally = (answer: string | null) => list.filter((r) => (r.found_us ?? null) === answer).length;
+    const counts = [
+      ...FOUND_US_OPTIONS.map((answer) => ({ answer, count: tally(answer) })),
+      { answer: 'No answer', count: tally(null) },
+    ];
+    const byForm = (['listing', 'quote', 'claim'] as const).map((form) => ({ form, count: list.filter((r) => r.form === form).length }));
+    const aiDetails = list
+      .filter((r) => r.found_us === FOUND_US_AI && r.found_us_detail)
+      .map((r) => ({
+        detail: String(r.found_us_detail),
+        form: String(r.form),
+        date: r.created_at instanceof Date ? r.created_at.toISOString().split('T')[0] : String(r.created_at).split(' ')[0],
+      }));
+    const months = (monthRows as any[]).map((r) => String(r.month));
+    if (!months.includes(month)) months.push(month);
+    months.sort().reverse();
+    res.json({ month, total: list.length, counts, byForm, aiDetails, months });
+  } catch (err: any) {
+    console.error('Error fetching found-us counts:', err);
+    res.status(500).json({ error: 'Failed to load the "How did you find us?" count.', details: err.message });
   }
 });
 

@@ -310,6 +310,22 @@ export async function fetchTrafficStatsAdmin(password: string, days = 30): Promi
   return parseJsonOrThrow(res);
 }
 
+export type FoundUsCounts = {
+  month: string;
+  total: number;
+  counts: { answer: string; count: number }[];
+  byForm: { form: 'listing' | 'quote' | 'claim'; count: number }[];
+  aiDetails: { detail: string; form: string; date: string }[];
+  months: string[];
+};
+
+export async function fetchFoundUsAdmin(password: string, month?: string): Promise<FoundUsCounts> {
+  const res = await fetch(`/api/admin/found-us${month ? `?month=${encodeURIComponent(month)}` : ''}`, {
+    headers: { 'x-admin-password': password },
+  });
+  return parseJsonOrThrow(res);
+}
+
 export type PricingInfo = {
   priceCents: number;
   nextPriceCents: number;

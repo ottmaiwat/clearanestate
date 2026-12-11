@@ -199,6 +199,30 @@ function ensureSchema() {
         await db.query("ALTER TABLE pending_submissions ADD COLUMN auto_check_problems TEXT NULL DEFAULT NULL");
       }
     }
+    const [logTables] = await db.query(
+      `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'found_us_answers'`
+    );
+    const logIsNew = logTables.length === 0;
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS found_us_answers (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        form VARCHAR(20) NOT NULL,
+        found_us VARCHAR(100) NULL DEFAULT NULL,
+        found_us_detail VARCHAR(500) NULL DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_found_us_created (created_at)
+      )
+    `);
+    if (logIsNew) {
+      for (const [table, form] of [["quote_requests", "quote"], ["claim_requests", "claim"], ["pending_submissions", "listing"]]) {
+        await db.query(
+          `INSERT INTO found_us_answers (form, found_us, found_us_detail, created_at)
+           SELECT ?, found_us, found_us_detail, created_at FROM ${table}
+           WHERE found_us IS NOT NULL OR created_at >= '2026-12-10'`,
+          [form]
+        );
+      }
+    }
   })();
   return schemaReady;
 }
@@ -1349,6 +1373,11 @@ var adminAuthLimiter = (0, import_express_rate_limit.default)({
 function isHoneypotTripped(req) {
   return !!req.body?.hp;
 }
+function logFoundUs(form, found) {
+  const db = getPool();
+  if (!db) return;
+  db.query("INSERT INTO found_us_answers (form, found_us, found_us_detail) VALUES (?, ?, ?)", [form, found.foundUs, found.foundUsDetail]).catch((err) => console.error("Failed to record found-us answer:", err));
+}
 function notifyAdmin(subject, text) {
   const to = process.env.ADMIN_NOTIFICATION_EMAIL;
   if (!to) return;
@@ -1816,6 +1845,7 @@ app.post("/api/listings/submit", submissionLimiter, async (req, res) => {
         found.foundUsDetail
       ]
     );
+    logFoundUs("listing", found);
     const [rows] = await db.query("SELECT * FROM pending_submissions WHERE id = ?", [id]);
     res.status(201).json(rowToPending(rows[0]));
     autoReviewSubmission(id).catch((err) => {
@@ -1916,6 +1946,7 @@ Reply directly to this email to respond to ${requesterName}.`
         found.foundUsDetail
       ]
     );
+    logFoundUs("quote", found);
     notifyAdmin(
       `New Estimate Request for ${listingName}`,
       `${requesterName} (${requesterEmail}${requesterPhone ? ", " + requesterPhone : ""}) requested an estimate from ${listingName}.
@@ -2029,6 +2060,7 @@ app.post("/api/listings/:id/claim", submissionLimiter, async (req, res) => {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [id, req.params.id, listing.name, claimantName, claimantEmail, claimantPhone || "", proofDetails || "", status, found.foundUs, found.foundUsDetail]
     );
+    logFoundUs("claim", found);
     if (autoApproved) {
       await db.query("UPDATE listings SET claimed = TRUE WHERE id = ?", [req.params.id]);
       emailClaimApproved(claimantName, claimantEmail, { ...listing, claimed: true }).catch(
@@ -2871,6 +2903,45 @@ app.get("/api/admin/quotes", adminAuthLimiter, requireAdmin, async (req, res) =>
   } catch (err) {
     console.error("Error fetching quote requests:", err);
     res.status(500).json({ error: "Failed to fetch quote requests.", details: err.message });
+  }
+});
+app.get("/api/admin/found-us", adminAuthLimiter, requireAdmin, async (req, res) => {
+  const db = getPool();
+  if (!db) return res.status(503).json({ error: "Database is not configured on server." });
+  const now = /* @__PURE__ */ new Date();
+  const requested = String(req.query.month || "");
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(requested) ? requested : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const [y, m] = month.split("-").map(Number);
+  const start = `${month}-01`;
+  const end = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
+  try {
+    await ensureSchema();
+    const [rows] = await db.query(
+      "SELECT form, found_us, found_us_detail, created_at FROM found_us_answers WHERE created_at >= ? AND created_at < ? ORDER BY created_at DESC",
+      [start, end]
+    );
+    const [monthRows] = await db.query(
+      "SELECT DISTINCT DATE_FORMAT(created_at, '%Y-%m') AS month FROM found_us_answers ORDER BY month DESC"
+    );
+    const list = rows;
+    const tally = (answer) => list.filter((r) => (r.found_us ?? null) === answer).length;
+    const counts = [
+      ...FOUND_US_OPTIONS.map((answer) => ({ answer, count: tally(answer) })),
+      { answer: "No answer", count: tally(null) }
+    ];
+    const byForm = ["listing", "quote", "claim"].map((form) => ({ form, count: list.filter((r) => r.form === form).length }));
+    const aiDetails = list.filter((r) => r.found_us === FOUND_US_AI && r.found_us_detail).map((r) => ({
+      detail: String(r.found_us_detail),
+      form: String(r.form),
+      date: r.created_at instanceof Date ? r.created_at.toISOString().split("T")[0] : String(r.created_at).split(" ")[0]
+    }));
+    const months = monthRows.map((r) => String(r.month));
+    if (!months.includes(month)) months.push(month);
+    months.sort().reverse();
+    res.json({ month, total: list.length, counts, byForm, aiDetails, months });
+  } catch (err) {
+    console.error("Error fetching found-us counts:", err);
+    res.status(500).json({ error: 'Failed to load the "How did you find us?" count.', details: err.message });
   }
 });
 app.post("/api/admin/test-email", adminAuthLimiter, requireAdmin, async (req, res) => {

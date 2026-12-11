@@ -201,6 +201,36 @@ export function ensureSchema(): Promise<void> {
         await db.query('ALTER TABLE pending_submissions ADD COLUMN auto_check_problems TEXT NULL DEFAULT NULL');
       }
     }
+
+    // One row per form sent, kept for the monthly "How did you find us?" count. The form
+    // rows themselves don't last (approved and rejected submissions are deleted).
+    // form: 'quote' | 'claim' | 'listing'. found_us is NULL when the person skipped it.
+    const [logTables] = await db.query(
+      `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'found_us_answers'`
+    );
+    const logIsNew = (logTables as any[]).length === 0;
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS found_us_answers (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        form VARCHAR(20) NOT NULL,
+        found_us VARCHAR(100) NULL DEFAULT NULL,
+        found_us_detail VARCHAR(500) NULL DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_found_us_created (created_at)
+      )
+    `);
+    if (logIsNew) {
+      // First run only: copy the answers already sitting in the form tables. The question
+      // went live on 2026-12-10, so earlier rows are left out rather than counted as skipped.
+      for (const [table, form] of [['quote_requests', 'quote'], ['claim_requests', 'claim'], ['pending_submissions', 'listing']]) {
+        await db.query(
+          `INSERT INTO found_us_answers (form, found_us, found_us_detail, created_at)
+           SELECT ?, found_us, found_us_detail, created_at FROM ${table}
+           WHERE found_us IS NOT NULL OR created_at >= '2026-12-10'`,
+          [form]
+        );
+      }
+    }
   })();
 
   return schemaReady;
