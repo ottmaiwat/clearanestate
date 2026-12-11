@@ -20,7 +20,8 @@ import {
   AlertTriangle,
   Copy,
   CreditCard,
-  Download
+  Download,
+  Pencil
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { adminLogin, BulkImportRow, BulkImportResult, Subscription, sendTestEmailAdmin, TestEmailResult } from '../lib/api';
@@ -30,6 +31,7 @@ import { TrafficPanel } from './TrafficPanel';
 import { ThemeToggle } from './ThemeToggle';
 import { MonthlyReportsPanel } from './MonthlyReportsPanel';
 import { PhotosPanel } from './PhotosPanel';
+import { AdminEditForm } from './AdminEditForm';
 
 const CATEGORIES = [
   'Estate Cleanouts',
@@ -78,6 +80,8 @@ interface AdminPageProps {
   onToggleFeatured: (listingId: string) => void;
   onUnclaimListing: (listingId: string) => void;
   onDeleteListing: (listingId: string) => void;
+  onPendingSaved: (submission: PendingSubmission) => void;
+  onListingSaved: (listing: Listing) => void;
   onResetData: () => void;
   onBulkImport: (rows: BulkImportRow[]) => Promise<BulkImportResult>;
   dbConfigured: boolean;
@@ -100,6 +104,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   onToggleFeatured,
   onUnclaimListing,
   onDeleteListing,
+  onPendingSaved,
+  onListingSaved,
   onResetData,
   onBulkImport,
   dbConfigured,
@@ -110,6 +116,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'pending' | 'live' | 'quotes' | 'claims' | 'import' | 'subscriptions' | 'stats' | 'photos'>('pending');
   const [searchTerm, setSearchTerm] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [liveFilter, setLiveFilter] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
@@ -343,9 +351,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <div className="flex justify-between items-start mb-4">
                     <div>
                       <h3 className="text-xl font-bold text-stone-900 dark:text-stone-100">{sub.name}</h3>
-                      <p className="text-stone-600 dark:text-stone-400">{sub.email}</p>
+                      <p className="text-stone-600 dark:text-stone-400">
+                        {sub.category} · {sub.city}, {sub.state}
+                      </p>
+                      <p className="text-sm text-stone-500 dark:text-stone-400">
+                        {[sub.contactName, sub.email, sub.phone, sub.website].filter(Boolean).join(' · ')}
+                      </p>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex gap-2 flex-wrap justify-end">
+                      {adminPassword && editingId !== sub.id && (
+                        <button onClick={() => setEditingId(sub.id)} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-stone-100 dark:bg-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-200 dark:hover:bg-stone-600 transition-colors font-bold text-sm" id={`edit-pending-btn-${sub.id}`}>
+                          <Pencil className="w-4 h-4" /> Edit
+                        </button>
+                      )}
                       <button
                         onClick={() => onApprovePending(sub.id)}
                         className="flex items-center gap-2 px-3 py-2 rounded-lg bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-200 hover:bg-green-200 dark:hover:bg-green-900/50 transition-colors font-bold text-sm"
@@ -361,10 +379,24 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     </div>
                   </div>
                   <p className="text-stone-700 dark:text-stone-300">{sub.description}</p>
+                  {sub.services?.length > 0 && (
+                    <p className="text-sm text-stone-500 dark:text-stone-400 mt-1">Services: {sub.services.join(', ')}</p>
+                  )}
                   {sub.foundUs && (
                     <p className="text-xs text-stone-500 dark:text-stone-400 mt-2">
                       Found us: {sub.foundUs}{sub.foundUsDetail ? ` (typed: "${sub.foundUsDetail}")` : ''}
                     </p>
+                  )}
+                  {editingId === sub.id && adminPassword && (
+                    <AdminEditForm
+                      target={{ kind: 'pending', item: sub }}
+                      adminPassword={adminPassword}
+                      onCancel={() => setEditingId(null)}
+                      onSaved={(saved) => {
+                        if (saved.kind === 'pending') onPendingSaved(saved.item);
+                        setEditingId(null);
+                      }}
+                    />
                   )}
                 </motion.div>
               ))
@@ -385,7 +417,20 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <Download className="w-4 h-4" /> Export Unclaimed ({unclaimedListings.length}) CSV
               </button>
             </div>
-            {listings.map((listing) => (
+            <input
+              type="search"
+              value={liveFilter}
+              onChange={(e) => setLiveFilter(e.target.value)}
+              placeholder="Filter by name, city or state..."
+              className="w-full px-3 py-2 rounded-lg border border-stone-300 dark:border-stone-600 bg-white dark:bg-stone-900 text-sm"
+              id="admin-live-filter"
+            />
+            {listings
+              .filter((l) => {
+                const q = liveFilter.trim().toLowerCase();
+                return !q || `${l.name} ${l.city} ${l.state}`.toLowerCase().includes(q);
+              })
+              .map((listing) => (
               <motion.div key={listing.id} className="bg-white dark:bg-stone-800 rounded-xl p-6 border border-stone-200 dark:border-stone-700">
                 <div className="flex justify-between items-start">
                   <div>
@@ -393,9 +438,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <h3 className="text-xl font-bold text-stone-900 dark:text-stone-100">{listing.name}</h3>
                       {listing.featured && <Sparkles className="w-5 h-5 text-amber-500" />}
                     </div>
-                    <p className="text-stone-600 dark:text-stone-400">{listing.city}, {listing.state}</p>
+                    <p className="text-stone-600 dark:text-stone-400">{listing.category} · {listing.city}, {listing.state}</p>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex gap-2 flex-wrap justify-end">
+                    {adminPassword && editingId !== listing.id && (
+                      <button onClick={() => setEditingId(listing.id)} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-stone-100 dark:bg-stone-700 text-stone-700 dark:text-stone-200 hover:bg-stone-200 dark:hover:bg-stone-600 transition-colors font-bold text-sm" id={`edit-listing-btn-${listing.id}`}>
+                        <Pencil className="w-4 h-4" /> Edit
+                      </button>
+                    )}
                     {listing.claimed && (
                       <button
                         onClick={() => {
@@ -423,6 +473,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     </button>
                   </div>
                 </div>
+                {editingId === listing.id && adminPassword && (
+                  <AdminEditForm
+                    target={{ kind: 'listing', item: listing }}
+                    adminPassword={adminPassword}
+                    onCancel={() => setEditingId(null)}
+                    onSaved={(saved) => {
+                      if (saved.kind === 'listing') onListingSaved(saved.item);
+                      setEditingId(null);
+                    }}
+                  />
+                )}
               </motion.div>
             ))}
           </div>

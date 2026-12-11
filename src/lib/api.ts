@@ -54,6 +54,44 @@ export async function approvePendingAdmin(id: string, password: string): Promise
   return parseJsonOrThrow(res);
 }
 
+// Admin edits. The body uses the same field names as Listing / PendingSubmission.
+export type AdminEditFields = {
+  name: string;
+  category: string;
+  city: string;
+  state: string;
+  phone: string;
+  website: string;
+  email: string;
+  description: string;
+  services: string;
+  contactName?: string;
+  tagline?: string;
+  hours?: string;
+  address?: string;
+  yearsInBusiness?: string;
+  insured?: boolean;
+  bonded?: boolean;
+};
+
+export async function editPendingAdmin(id: string, fields: AdminEditFields, password: string): Promise<PendingSubmission> {
+  const res = await fetch(`/api/admin/pending/${encodeURIComponent(id)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-admin-password': password },
+    body: JSON.stringify(fields),
+  });
+  return parseJsonOrThrow(res);
+}
+
+export async function editListingAdmin(id: string, fields: AdminEditFields, password: string): Promise<Listing> {
+  const res = await fetch(`/api/admin/listings/${encodeURIComponent(id)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-admin-password': password },
+    body: JSON.stringify(fields),
+  });
+  return parseJsonOrThrow(res);
+}
+
 export async function rejectPendingAdmin(id: string, password: string): Promise<void> {
   const res = await fetch(`/api/admin/pending/${encodeURIComponent(id)}/reject`, {
     method: 'POST',

@@ -594,6 +594,8 @@ export default function App() {
         onRejectPending={handleRejectPending}
         onToggleFeatured={handleToggleFeatured}
         onUnclaimListing={handleUnclaimListing}
+        onPendingSaved={(saved) => setPending((prev) => prev.map((p) => (p.id === saved.id ? saved : p)))}
+        onListingSaved={(saved) => setListings((prev) => prev.map((l) => (l.id === saved.id ? saved : l)))}
         onDeleteListing={handleDeleteListing}
         onResetData={resetAllData}
         onBulkImport={handleBulkImport}

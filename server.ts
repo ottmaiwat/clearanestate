@@ -1387,6 +1387,97 @@ app.post('/api/admin/listings/:id/unclaim', adminAuthLimiter, requireAdmin, asyn
   }
 });
 
+// ---- Admin edits ----
+// The admin can fix any field before approving a submission (e.g. remove "the leading ..."
+// claims, correct the category or city) and on live listings afterwards.
+
+const ADMIN_CATEGORIES = [
+  'Estate Cleanouts',
+  'Senior Move Management',
+  'Junk Removal & Hauling',
+  'Liquidation & Estate Sales',
+  'Content Appraisal & Downsizing',
+];
+
+// Name, category, city and state: the fields only the admin may change.
+function cleanAdminBasics(body: any): { values: Record<string, any>; error: string | null } {
+  const name = String(body.name ?? '').trim().slice(0, 255);
+  const category = String(body.category ?? '').trim();
+  const city = String(body.city ?? '').trim().slice(0, 100);
+  const state = String(body.state ?? '').trim().toUpperCase();
+  if (!name) return { values: {}, error: 'Business name is required.' };
+  if (!ADMIN_CATEGORIES.includes(category)) return { values: {}, error: 'Pick one of the listed categories.' };
+  if (!city) return { values: {}, error: 'City is required.' };
+  if (!/^[A-Z]{2}$/.test(state)) return { values: {}, error: 'State should be a 2-letter code, like IL.' };
+  return { values: { name, category, city, state }, error: null };
+}
+
+// Admin: edit a pending submission before approving it.
+app.post('/api/admin/pending/:id', adminAuthLimiter, requireAdmin, async (req, res) => {
+  const db = getPool();
+  if (!db) return res.status(503).json({ error: 'Database is not configured on server.' });
+  const body = req.body || {};
+  const basics = cleanAdminBasics(body);
+  if (basics.error) return res.status(400).json({ error: basics.error });
+  const details = cleanOwnerEdit(body);
+  if (details.error) return res.status(400).json({ error: details.error });
+  if (!details.values.email) return res.status(400).json({ error: 'Contact email is required.' });
+
+  try {
+    await ensureSchema();
+    const [result] = await db.query(
+      `UPDATE pending_submissions SET name = ?, category = ?, city = ?, state = ?, phone = ?, website = ?, email = ?,
+         contact_name = ?, description = ?, services = ? WHERE id = ? AND status = 'pending'`,
+      [
+        basics.values.name,
+        basics.values.category,
+        basics.values.city,
+        basics.values.state,
+        details.values.phone || '',
+        details.values.website || '',
+        details.values.email,
+        String(body.contactName ?? '').trim().slice(0, 255),
+        details.values.description,
+        details.values.services,
+        req.params.id,
+      ]
+    );
+    if ((result as any).affectedRows === 0) return res.status(404).json({ error: 'That submission is no longer pending.' });
+    const [rows] = await db.query('SELECT * FROM pending_submissions WHERE id = ?', [req.params.id]);
+    res.json(rowToPending((rows as any[])[0]));
+  } catch (err: any) {
+    console.error('Error editing pending submission:', err);
+    res.status(500).json({ error: 'Failed to save the submission.' });
+  }
+});
+
+// Admin: edit a live listing. Doesn't change claimed/featured status.
+app.post('/api/admin/listings/:id', adminAuthLimiter, requireAdmin, async (req, res) => {
+  const db = getPool();
+  if (!db) return res.status(503).json({ error: 'Database is not configured on server.' });
+  const body = req.body || {};
+  const basics = cleanAdminBasics(body);
+  if (basics.error) return res.status(400).json({ error: basics.error });
+  const details = cleanOwnerEdit(body);
+  if (details.error) return res.status(400).json({ error: details.error });
+
+  try {
+    await ensureSchema();
+    const values = { ...basics.values, ...details.values };
+    const columns = Object.keys(values);
+    const [result] = await db.query(
+      `UPDATE listings SET ${columns.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`,
+      [...columns.map((c) => values[c]), req.params.id]
+    );
+    if ((result as any).affectedRows === 0) return res.status(404).json({ error: 'Listing not found.' });
+    const [rows] = await db.query('SELECT * FROM listings WHERE id = ?', [req.params.id]);
+    res.json(rowToListing((rows as any[])[0]));
+  } catch (err: any) {
+    console.error('Error editing listing:', err);
+    res.status(500).json({ error: 'Failed to save the listing.' });
+  }
+});
+
 // Admin: list every listing with a Stripe subscription on file (past or present Featured
 // upgrades), pulling live status/renewal date from Stripe so the admin doesn't have to
 // cross-reference the Stripe dashboard by hand. Read-only - never writes back to Stripe or
