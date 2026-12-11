@@ -133,7 +133,7 @@ export const SubmitListingModal: React.FC<SubmitListingModalProps> = ({
           </div>
           <h2 className="text-2xl font-serif font-bold">List Your Estate Business Free</h2>
           <p className="text-xs text-stone-600 dark:text-stone-300 mt-1">
-            Join ClearAnEstate.com's nationwide directory. Submissions are reviewed by our team before going live.
+            Join ClearAnEstate.com's nationwide directory. Every submission is checked before it goes live.
           </p>
         </div>
 
@@ -155,7 +155,7 @@ export const SubmitListingModal: React.FC<SubmitListingModalProps> = ({
               </div>
             ) : (
               <div className="p-4 bg-amber-100/60 dark:bg-stone-800/80 rounded-xl text-xs text-amber-900 dark:text-amber-200 border border-amber-200/80 max-w-md mx-auto text-left">
-                <strong>Tip for Business Owners:</strong> An administrator will review your submission in the Admin Portal before it goes live on the directory grid.
+                <strong>What happens next:</strong> we check your details automatically. If your email address is at your website's domain (for example, you@yourcompany.com), your listing usually goes live within a few minutes and we email you a link to it. Otherwise we review it by hand within 1 business day.
               </div>
             )}
             <button

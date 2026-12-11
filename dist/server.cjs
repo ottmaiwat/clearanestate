@@ -195,6 +195,9 @@ function ensureSchema() {
       if (!have.has("found_us_detail")) {
         await db.query(`ALTER TABLE ${table} ADD COLUMN found_us_detail VARCHAR(500) NULL DEFAULT NULL`);
       }
+      if (table === "pending_submissions" && !have.has("auto_check_problems")) {
+        await db.query("ALTER TABLE pending_submissions ADD COLUMN auto_check_problems TEXT NULL DEFAULT NULL");
+      }
     }
   })();
   return schemaReady;
@@ -1176,6 +1179,128 @@ function aiInfoJsonLd() {
   return JSON.stringify({ "@context": "https://schema.org", "@graph": [org, page] }).replace(/</g, "\\u003c");
 }
 
+// submissionChecks.ts
+var import_http = __toESM(require("http"), 1);
+var import_https = __toESM(require("https"), 1);
+var import_dns = __toESM(require("dns"), 1);
+var import_net = __toESM(require("net"), 1);
+
+// src/lib/claimWords.ts
+var CLAIM_WORDS = /\b(best|leading|premier|top[- ]rated|#1|number one|trusted|verified|certified|licensed|insured|bonded|guaranteed?|award[- ]winning)\b/gi;
+function findClaimWords(text) {
+  return Array.from(new Set((text.match(CLAIM_WORDS) || []).map((w) => w.toLowerCase())));
+}
+
+// submissionChecks.ts
+var CATEGORIES = [
+  "Estate Cleanouts",
+  "Senior Move Management",
+  "Junk Removal & Hauling",
+  "Liquidation & Estate Sales",
+  "Content Appraisal & Downsizing"
+];
+function domainOf(value) {
+  if (!value) return null;
+  try {
+    const withProtocol = value.includes("://") ? value : `https://${value}`;
+    return new URL(withProtocol).hostname.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return null;
+  }
+}
+function emailMatchesWebsite(email, website) {
+  const site = domainOf(website);
+  const mail = (email.split("@")[1] || "").toLowerCase().trim();
+  if (!site || !mail) return false;
+  return mail === site || mail.endsWith(`.${site}`) || site.endsWith(`.${mail}`);
+}
+function normalizeName(name) {
+  return name.toLowerCase().replace(/&/g, " and ").replace(/\b(llc|inc|co|corp|company|ltd)\b\.?/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
+}
+function isPrivateIp(ip) {
+  if (import_net.default.isIPv4(ip)) {
+    const [a, b] = ip.split(".").map(Number);
+    return a === 0 || a === 10 || a === 127 || a === 100 && b >= 64 && b <= 127 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168 || a >= 224;
+  }
+  const v6 = ip.toLowerCase();
+  if (v6.startsWith("::ffff:")) return isPrivateIp(v6.slice(7));
+  return v6 === "::" || v6 === "::1" || v6.startsWith("fc") || v6.startsWith("fd") || v6.startsWith("fe80");
+}
+var publicOnlyLookup = (hostname, options, callback) => {
+  if (typeof options === "function") {
+    callback = options;
+    options = {};
+  }
+  import_dns.default.lookup(hostname, { ...options, all: true }, (err, addresses) => {
+    if (err) return callback(err);
+    const list = addresses || [];
+    if (list.length === 0 || list.some((a) => isPrivateIp(a.address))) return callback(new Error("private address"));
+    if (options.all) return callback(null, list);
+    callback(null, list[0].address, list[0].family);
+  });
+};
+function websiteResponds(url, timeoutMs = 8e3) {
+  return new Promise((resolve) => {
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return resolve(false);
+    }
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return resolve(false);
+    if (import_net.default.isIP(parsed.hostname) || parsed.port) return resolve(false);
+    const lib = parsed.protocol === "https:" ? import_https.default : import_http.default;
+    const req = lib.request(
+      parsed,
+      {
+        method: "GET",
+        lookup: publicOnlyLookup,
+        timeout: timeoutMs,
+        headers: { "User-Agent": "Mozilla/5.0 (compatible; ClearAnEstate listing check)" }
+      },
+      (res) => {
+        const code = res.statusCode || 0;
+        res.destroy();
+        resolve(code >= 200 && code < 400 || code === 403 || code === 405);
+      }
+    );
+    req.on("timeout", () => req.destroy(new Error("timeout")));
+    req.on("error", () => resolve(false));
+    req.end();
+  });
+}
+async function checkSubmission(sub, existing, siteCheck = websiteResponds) {
+  const problems = [];
+  if (!CATEGORIES.includes(sub.category)) problems.push(`Category "${sub.category}" isn't one of the five.`);
+  if (!US_STATES[(sub.state || "").toUpperCase()]) problems.push(`State "${sub.state}" isn't a US state code.`);
+  if (!sub.city?.trim()) problems.push("City is missing.");
+  const website = (sub.website || "").trim();
+  const hasWebsite = !!website && domainOf(website) !== "example.com";
+  if (!hasWebsite) {
+    problems.push("No website, so ownership can\u2019t be checked automatically.");
+  } else if (!emailMatchesWebsite(sub.email || "", website)) {
+    problems.push(`Email ${sub.email} isn't at the website's domain (${domainOf(website)}).`);
+  }
+  const digits = (sub.phone || "").replace(/\D/g, "");
+  if (sub.phone && !(digits.length === 10 || digits.length === 11 && digits.startsWith("1"))) {
+    problems.push(`Phone "${sub.phone}" isn't a 10-digit US number.`);
+  }
+  const claims = findClaimWords([sub.name, sub.description, ...sub.services || []].join(" "));
+  if (claims.length) problems.push(`Contains claims we can't check: ${claims.map((w) => `"${w}"`).join(", ")}.`);
+  if (/https?:\/\/|www\./i.test(sub.description || "")) problems.push("Description contains a link.");
+  if ((sub.description || "").length > 1500) problems.push("Description is very long (over 1,500 characters).");
+  const name = normalizeName(sub.name || "");
+  const site = hasWebsite ? domainOf(website) : null;
+  const dupe = existing.find(
+    (e) => e.id !== sub.id && (site && domainOf(e.website) === site || normalizeName(e.name) === name && e.city.toLowerCase() === sub.city.toLowerCase() && e.state === sub.state.toUpperCase())
+  );
+  if (dupe) problems.push(`Looks like a duplicate of "${dupe.name}" (${dupe.city}, ${dupe.state}).`);
+  if (problems.length === 0 && hasWebsite && !await siteCheck(website)) {
+    problems.push(`Website ${website} didn't load.`);
+  }
+  return { passed: problems.length === 0, problems };
+}
+
 // server.ts
 import_dotenv.default.config();
 var app = (0, import_express.default)();
@@ -1446,7 +1571,8 @@ function rowToPending(row) {
     submittedAt: row.submitted_at instanceof Date ? row.submitted_at.toISOString().split("T")[0] : String(row.submitted_at).split("T")[0],
     status: row.status,
     foundUs: row.found_us ?? null,
-    foundUsDetail: row.found_us_detail ?? null
+    foundUsDetail: row.found_us_detail ?? null,
+    autoCheckProblems: parseProblems(row.auto_check_problems)
   };
 }
 async function currentPricing() {
@@ -1691,16 +1817,19 @@ app.post("/api/listings/submit", submissionLimiter, async (req, res) => {
       ]
     );
     const [rows] = await db.query("SELECT * FROM pending_submissions WHERE id = ?", [id]);
-    notifyAdmin(
-      `New Listing Submission: ${name}`,
-      `${name} (${category || "Estate Cleanouts"}) in ${city}, ${state.toUpperCase()} submitted a free listing.
+    res.status(201).json(rowToPending(rows[0]));
+    autoReviewSubmission(id).catch((err) => {
+      console.error("Automatic review failed:", err);
+      notifyAdmin(
+        `New Listing Submission: ${name}`,
+        `${name} (${category || "Estate Cleanouts"}) in ${city}, ${state.toUpperCase()} submitted a free listing. The automatic check couldn't run, so it's waiting for you.
 
 Contact: ${contactName || "Business Owner"} (${email})
 ${foundUsLine(found.foundUs, found.foundUsDetail)}
 
 Review it in the Admin Portal's Pending Submissions tab.`
-    );
-    res.status(201).json(rowToPending(rows[0]));
+      );
+    });
   } catch (err) {
     console.error("Error submitting listing:", err);
     res.status(500).json({ error: "Failed to submit listing." });
@@ -1828,12 +1957,12 @@ function extractDomain(value) {
     return null;
   }
 }
-async function emailClaimApproved(claimantName, claimantEmail, listingRow) {
+async function emailClaimApproved(claimantName, claimantEmail, listingRow, kind = "claim") {
   const listing = rowToListing(listingRow);
   const lines = [
     `Hi ${claimantName},`,
     "",
-    `Your claim of "${listing.name}" on ClearAnEstate.com is approved. Your listing:`,
+    kind === "claim" ? `Your claim of "${listing.name}" on ClearAnEstate.com is approved. Your listing:` : `Your free listing for "${listing.name}" is now live on ClearAnEstate.com:`,
     `${SITE_URL2}${listingPath(listing)}`
   ];
   const editUrl = editLinkUrl(listing.id, claimantEmail);
@@ -1867,7 +1996,11 @@ async function emailClaimApproved(claimantName, claimantEmail, listingRow) {
     "",
     "ClearAnEstate.com"
   );
-  await sendMail({ to: claimantEmail, subject: `Your claim of ${listing.name} is approved`, text: lines.join("\n") });
+  await sendMail({
+    to: claimantEmail,
+    subject: kind === "claim" ? `Your claim of ${listing.name} is approved` : `${listing.name} is now listed on ClearAnEstate.com`,
+    text: lines.join("\n")
+  });
 }
 app.post("/api/listings/:id/claim", submissionLimiter, async (req, res) => {
   const db = getPool();
@@ -2225,6 +2358,117 @@ app.get("/api/admin/pending", adminAuthLimiter, requireAdmin, async (req, res) =
     res.status(500).json({ error: "Failed to fetch pending submissions.", details: err.message });
   }
 });
+async function approvePendingRow(target) {
+  const db = getPool();
+  const newId = "l-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6);
+  const createdAt = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+  const tagline = `Professional ${target.category} in ${target.city}, ${target.state}`;
+  await db.query(
+    `INSERT INTO listings
+      (id, name, tagline, category, city, state, phone, website, email, description, services, featured, rating, review_count, insured, bonded, hours, claimed, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, 0, 0, false, false, ?, true, ?)`,
+    [
+      newId,
+      target.name,
+      tagline,
+      target.category,
+      target.city,
+      target.state,
+      target.phone,
+      target.website,
+      target.email,
+      target.description,
+      JSON.stringify(parseServices(target.services)),
+      // No rating, insurance, bonding or hours until the business adds them itself (owner
+      // editor) - the free-listing form doesn't ask for them, so we don't make them up.
+      "",
+      createdAt
+    ]
+  );
+  await db.query("DELETE FROM pending_submissions WHERE id = ?", [target.id]);
+  const [newRows] = await db.query("SELECT * FROM listings WHERE id = ?", [newId]);
+  return newRows[0];
+}
+function parseProblems(value) {
+  if (!value) return null;
+  try {
+    const list = JSON.parse(value);
+    return Array.isArray(list) ? list.map(String) : null;
+  } catch {
+    return null;
+  }
+}
+var autoApproveOn = () => (process.env.AUTO_APPROVE_SUBMISSIONS || "on").trim().toLowerCase() !== "off";
+async function runChecks(target) {
+  const db = getPool();
+  const [live] = await db.query("SELECT id, name, city, state, website FROM listings");
+  const [others] = await db.query("SELECT id, name, city, state, website FROM pending_submissions WHERE status = 'pending' AND id <> ?", [target.id]);
+  return checkSubmission(
+    {
+      id: target.id,
+      name: target.name,
+      category: target.category,
+      city: target.city,
+      state: target.state,
+      phone: target.phone || "",
+      website: target.website || "",
+      email: target.email,
+      description: target.description || "",
+      services: parseServices(target.services)
+    },
+    [...live, ...others]
+  );
+}
+async function refreshCheckProblems(id) {
+  const db = getPool();
+  const [rows] = await db.query("SELECT * FROM pending_submissions WHERE id = ?", [id]);
+  const target = rows[0];
+  if (!target) return;
+  const result = await runChecks(target);
+  await db.query("UPDATE pending_submissions SET auto_check_problems = ? WHERE id = ?", [
+    result.passed ? null : JSON.stringify(result.problems),
+    id
+  ]);
+}
+async function autoReviewSubmission(id) {
+  const db = getPool();
+  if (!db) return;
+  const [rows] = await db.query("SELECT * FROM pending_submissions WHERE id = ? AND status = 'pending'", [id]);
+  const target = rows[0];
+  if (!target) return;
+  const result = await runChecks(target);
+  const who = `${target.name} (${target.category}) in ${target.city}, ${target.state}`;
+  const contact = `Contact: ${target.contact_name || "Business Owner"} (${target.email})
+${foundUsLine(target.found_us, target.found_us_detail)}`;
+  if (result.passed && autoApproveOn()) {
+    const listingRow = await approvePendingRow(target);
+    emailClaimApproved(target.contact_name || "there", target.email, listingRow, "new listing").catch(
+      (err) => console.error("Failed to email new listing owner:", err)
+    );
+    notifyAdmin(
+      `Auto-approved: ${target.name}`,
+      `${who} passed every automatic check and is now live:
+${SITE_URL2}${listingPath(rowToListing(listingRow))}
+
+${contact}
+
+If anything looks wrong, edit or delete it in the Admin Portal's Live Listings tab.`
+    );
+    return;
+  }
+  const problems = result.passed ? ["Automatic approval is turned off (AUTO_APPROVE_SUBMISSIONS=off)."] : result.problems;
+  await db.query("UPDATE pending_submissions SET auto_check_problems = ? WHERE id = ?", [JSON.stringify(problems), id]);
+  notifyAdmin(
+    `Needs review: ${target.name}`,
+    `${who} submitted a free listing and needs your review:
+
+${problems.map((p) => `- ${p}`).join("\n")}
+
+${contact}
+
+Edit, approve or reject it in the Admin Portal's Pending Submissions tab.`
+  );
+}
 app.post("/api/admin/pending/:id/approve", adminAuthLimiter, requireAdmin, async (req, res) => {
   const db = getPool();
   if (!db) return res.status(503).json({ error: "Database is not configured on server." });
@@ -2233,34 +2477,8 @@ app.post("/api/admin/pending/:id/approve", adminAuthLimiter, requireAdmin, async
     const [rows] = await db.query("SELECT * FROM pending_submissions WHERE id = ?", [req.params.id]);
     const target = rows[0];
     if (!target) return res.status(404).json({ error: "Submission not found." });
-    const newId = "l-" + Date.now();
-    const createdAt = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
-    const tagline = `Professional ${target.category} in ${target.city}, ${target.state}`;
-    await db.query(
-      `INSERT INTO listings
-        (id, name, tagline, category, city, state, phone, website, email, description, services, featured, rating, review_count, insured, bonded, hours, claimed, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, 0, 0, false, false, ?, true, ?)`,
-      [
-        newId,
-        target.name,
-        tagline,
-        target.category,
-        target.city,
-        target.state,
-        target.phone,
-        target.website,
-        target.email,
-        target.description,
-        JSON.stringify(parseServices(target.services)),
-        // No rating, insurance, bonding or hours until the business adds them itself (owner
-        // editor) - the free-listing form doesn't ask for them, so we don't make them up.
-        "",
-        createdAt
-      ]
-    );
-    await db.query("DELETE FROM pending_submissions WHERE id = ?", [req.params.id]);
-    const [newRows] = await db.query("SELECT * FROM listings WHERE id = ?", [newId]);
-    res.json(rowToListing(newRows[0]));
+    const listingRow = await approvePendingRow(target);
+    res.json(rowToListing(listingRow));
   } catch (err) {
     console.error("Error approving submission:", err);
     res.status(500).json({ error: "Failed to approve submission.", details: err.message });
@@ -2361,6 +2579,7 @@ app.post("/api/admin/pending/:id", adminAuthLimiter, requireAdmin, async (req, r
       ]
     );
     if (result.affectedRows === 0) return res.status(404).json({ error: "That submission is no longer pending." });
+    await refreshCheckProblems(req.params.id);
     const [rows] = await db.query("SELECT * FROM pending_submissions WHERE id = ?", [req.params.id]);
     res.json(rowToPending(rows[0]));
   } catch (err) {

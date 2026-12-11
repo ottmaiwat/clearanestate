@@ -378,6 +378,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       </button>
                     </div>
                   </div>
+                  {sub.autoCheckProblems && sub.autoCheckProblems.length > 0 && (
+                    <div className="mb-3 text-sm text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-2">
+                      <p className="font-bold mb-1">Held for review:</p>
+                      <ul className="list-disc pl-5 space-y-0.5">
+                        {sub.autoCheckProblems.map((p) => (
+                          <li key={p}>{p}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                   <p className="text-stone-700 dark:text-stone-300">{sub.description}</p>
                   {sub.services?.length > 0 && (
                     <p className="text-sm text-stone-500 dark:text-stone-400 mt-1">Services: {sub.services.join(', ')}</p>

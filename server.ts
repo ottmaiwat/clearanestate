@@ -18,6 +18,7 @@ import { landingPaths, parseLandingPath, citySlug, landingTitle, landingDescript
 import { cleanFoundUs, foundUsLine } from './src/lib/foundUs';
 import { AI_INFO_PATH, AI_INFO_DESCRIPTION, aiInfoBodyHtml, aiInfoJsonLd, llmsTxt } from './src/lib/aiInfo';
 import { pricingFor, dollars, CITY_CAP } from './src/lib/pricing';
+import { checkSubmission } from './submissionChecks';
 
 dotenv.config();
 
@@ -374,6 +375,7 @@ function rowToPending(row: any) {
     status: row.status,
     foundUs: row.found_us ?? null,
     foundUsDetail: row.found_us_detail ?? null,
+    autoCheckProblems: parseProblems(row.auto_check_problems),
   };
 }
 
@@ -684,11 +686,17 @@ app.post('/api/listings/submit', submissionLimiter, async (req, res) => {
     );
 
     const [rows] = await db.query('SELECT * FROM pending_submissions WHERE id = ?', [id]);
-    notifyAdmin(
-      `New Listing Submission: ${name}`,
-      `${name} (${category || 'Estate Cleanouts'}) in ${city}, ${state.toUpperCase()} submitted a free listing.\n\nContact: ${contactName || 'Business Owner'} (${email})\n${foundUsLine(found.foundUs, found.foundUsDetail)}\n\nReview it in the Admin Portal's Pending Submissions tab.`
-    );
     res.status(201).json(rowToPending((rows as any[])[0]));
+
+    // After answering the visitor: run the automatic checks, approve if everything passes,
+    // otherwise leave it for the admin with the reasons. Either way the admin gets an email.
+    autoReviewSubmission(id).catch((err) => {
+      console.error('Automatic review failed:', err);
+      notifyAdmin(
+        `New Listing Submission: ${name}`,
+        `${name} (${category || 'Estate Cleanouts'}) in ${city}, ${state.toUpperCase()} submitted a free listing. The automatic check couldn't run, so it's waiting for you.\n\nContact: ${contactName || 'Business Owner'} (${email})\n${foundUsLine(found.foundUs, found.foundUsDetail)}\n\nReview it in the Admin Portal's Pending Submissions tab.`
+      );
+    });
   } catch (err: any) {
     console.error('Error submitting listing:', err);
     res.status(500).json({ error: 'Failed to submit listing.' });
@@ -822,12 +830,19 @@ function extractDomain(value: string | null | undefined): string | null {
 
 // Tell the owner their claim went through, with the two next steps: get featured (if
 // they aren't already) and add our badge to their website. Best-effort, never blocks.
-async function emailClaimApproved(claimantName: string, claimantEmail: string, listingRow: any): Promise<void> {
+async function emailClaimApproved(
+  claimantName: string,
+  claimantEmail: string,
+  listingRow: any,
+  kind: 'claim' | 'new listing' = 'claim'
+): Promise<void> {
   const listing = rowToListing(listingRow);
   const lines = [
     `Hi ${claimantName},`,
     '',
-    `Your claim of "${listing.name}" on ClearAnEstate.com is approved. Your listing:`,
+    kind === 'claim'
+      ? `Your claim of "${listing.name}" on ClearAnEstate.com is approved. Your listing:`
+      : `Your free listing for "${listing.name}" is now live on ClearAnEstate.com:`,
     `${SITE_URL}${listingPath(listing)}`,
   ];
 
@@ -865,7 +880,11 @@ async function emailClaimApproved(claimantName: string, claimantEmail: string, l
     'ClearAnEstate.com'
   );
 
-  await sendMail({ to: claimantEmail, subject: `Your claim of ${listing.name} is approved`, text: lines.join('\n') });
+  await sendMail({
+    to: claimantEmail,
+    subject: kind === 'claim' ? `Your claim of ${listing.name} is approved` : `${listing.name} is now listed on ClearAnEstate.com`,
+    text: lines.join('\n'),
+  });
 }
 
 // Public: claim ownership of a listing. If the claimant's email domain matches the
@@ -1280,6 +1299,120 @@ app.get('/api/admin/pending', adminAuthLimiter, requireAdmin, async (req, res) =
 });
 
 // Admin: approve a pending submission -> publish to live listings
+// Turn a pending submission into a live listing. Used by the admin's Approve button and by
+// automatic approval. Returns the new listing row.
+async function approvePendingRow(target: any): Promise<any> {
+  const db = getPool()!;
+  const newId = 'l-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+  const createdAt = new Date().toISOString().split('T')[0];
+  const tagline = `Professional ${target.category} in ${target.city}, ${target.state}`;
+
+  await db.query(
+    `INSERT INTO listings
+      (id, name, tagline, category, city, state, phone, website, email, description, services, featured, rating, review_count, insured, bonded, hours, claimed, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, 0, 0, false, false, ?, true, ?)`,
+    [
+      newId,
+      target.name,
+      tagline,
+      target.category,
+      target.city,
+      target.state,
+      target.phone,
+      target.website,
+      target.email,
+      target.description,
+      JSON.stringify(parseServices(target.services)),
+      // No rating, insurance, bonding or hours until the business adds them itself (owner
+      // editor) - the free-listing form doesn't ask for them, so we don't make them up.
+      '',
+      createdAt,
+    ]
+  );
+  await db.query('DELETE FROM pending_submissions WHERE id = ?', [target.id]);
+  const [newRows] = await db.query('SELECT * FROM listings WHERE id = ?', [newId]);
+  return (newRows as any[])[0];
+}
+
+function parseProblems(value: any): string[] | null {
+  if (!value) return null;
+  try {
+    const list = JSON.parse(value);
+    return Array.isArray(list) ? list.map(String) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Automatic approval can be turned off with AUTO_APPROVE_SUBMISSIONS=off in cPanel.
+const autoApproveOn = () => (process.env.AUTO_APPROVE_SUBMISSIONS || 'on').trim().toLowerCase() !== 'off';
+
+async function runChecks(target: any) {
+  const db = getPool()!;
+  const [live] = await db.query('SELECT id, name, city, state, website FROM listings');
+  const [others] = await db.query("SELECT id, name, city, state, website FROM pending_submissions WHERE status = 'pending' AND id <> ?", [target.id]);
+  return checkSubmission(
+    {
+      id: target.id,
+      name: target.name,
+      category: target.category,
+      city: target.city,
+      state: target.state,
+      phone: target.phone || '',
+      website: target.website || '',
+      email: target.email,
+      description: target.description || '',
+      services: parseServices(target.services),
+    },
+    [...(live as any[]), ...(others as any[])]
+  );
+}
+
+// After the admin edits a held submission: re-run the checks so the "Held for review"
+// reasons match the current details. Never approves - the admin decides.
+async function refreshCheckProblems(id: string): Promise<void> {
+  const db = getPool()!;
+  const [rows] = await db.query('SELECT * FROM pending_submissions WHERE id = ?', [id]);
+  const target = (rows as any[])[0];
+  if (!target) return;
+  const result = await runChecks(target);
+  await db.query('UPDATE pending_submissions SET auto_check_problems = ? WHERE id = ?', [
+    result.passed ? null : JSON.stringify(result.problems),
+    id,
+  ]);
+}
+
+async function autoReviewSubmission(id: string): Promise<void> {
+  const db = getPool();
+  if (!db) return;
+  const [rows] = await db.query("SELECT * FROM pending_submissions WHERE id = ? AND status = 'pending'", [id]);
+  const target = (rows as any[])[0];
+  if (!target) return;
+  const result = await runChecks(target);
+
+  const who = `${target.name} (${target.category}) in ${target.city}, ${target.state}`;
+  const contact = `Contact: ${target.contact_name || 'Business Owner'} (${target.email})\n${foundUsLine(target.found_us, target.found_us_detail)}`;
+
+  if (result.passed && autoApproveOn()) {
+    const listingRow = await approvePendingRow(target);
+    emailClaimApproved(target.contact_name || 'there', target.email, listingRow, 'new listing').catch((err) =>
+      console.error('Failed to email new listing owner:', err)
+    );
+    notifyAdmin(
+      `Auto-approved: ${target.name}`,
+      `${who} passed every automatic check and is now live:\n${SITE_URL}${listingPath(rowToListing(listingRow))}\n\n${contact}\n\nIf anything looks wrong, edit or delete it in the Admin Portal's Live Listings tab.`
+    );
+    return;
+  }
+
+  const problems = result.passed ? ['Automatic approval is turned off (AUTO_APPROVE_SUBMISSIONS=off).'] : result.problems;
+  await db.query('UPDATE pending_submissions SET auto_check_problems = ? WHERE id = ?', [JSON.stringify(problems), id]);
+  notifyAdmin(
+    `Needs review: ${target.name}`,
+    `${who} submitted a free listing and needs your review:\n\n${problems.map((p) => `- ${p}`).join('\n')}\n\n${contact}\n\nEdit, approve or reject it in the Admin Portal's Pending Submissions tab.`
+  );
+}
+
 app.post('/api/admin/pending/:id/approve', adminAuthLimiter, requireAdmin, async (req, res) => {
   const db = getPool();
   if (!db) return res.status(503).json({ error: 'Database is not configured on server.' });
@@ -1289,38 +1422,8 @@ app.post('/api/admin/pending/:id/approve', adminAuthLimiter, requireAdmin, async
     const [rows] = await db.query('SELECT * FROM pending_submissions WHERE id = ?', [req.params.id]);
     const target = (rows as any[])[0];
     if (!target) return res.status(404).json({ error: 'Submission not found.' });
-
-    const newId = 'l-' + Date.now();
-    const createdAt = new Date().toISOString().split('T')[0];
-    const tagline = `Professional ${target.category} in ${target.city}, ${target.state}`;
-
-    await db.query(
-      `INSERT INTO listings
-        (id, name, tagline, category, city, state, phone, website, email, description, services, featured, rating, review_count, insured, bonded, hours, claimed, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, 0, 0, false, false, ?, true, ?)`,
-      [
-        newId,
-        target.name,
-        tagline,
-        target.category,
-        target.city,
-        target.state,
-        target.phone,
-        target.website,
-        target.email,
-        target.description,
-        JSON.stringify(parseServices(target.services)),
-        // No rating, insurance, bonding or hours until the business adds them itself (owner
-        // editor) - the free-listing form doesn't ask for them, so we don't make them up.
-        '',
-        createdAt,
-      ]
-    );
-
-    await db.query('DELETE FROM pending_submissions WHERE id = ?', [req.params.id]);
-
-    const [newRows] = await db.query('SELECT * FROM listings WHERE id = ?', [newId]);
-    res.json(rowToListing((newRows as any[])[0]));
+    const listingRow = await approvePendingRow(target);
+    res.json(rowToListing(listingRow));
   } catch (err: any) {
     console.error('Error approving submission:', err);
     res.status(500).json({ error: 'Failed to approve submission.', details: err.message });
@@ -1443,6 +1546,7 @@ app.post('/api/admin/pending/:id', adminAuthLimiter, requireAdmin, async (req, r
       ]
     );
     if ((result as any).affectedRows === 0) return res.status(404).json({ error: 'That submission is no longer pending.' });
+    await refreshCheckProblems(req.params.id);
     const [rows] = await db.query('SELECT * FROM pending_submissions WHERE id = ?', [req.params.id]);
     res.json(rowToPending((rows as any[])[0]));
   } catch (err: any) {

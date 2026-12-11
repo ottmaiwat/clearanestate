@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Listing, PendingSubmission } from '../types';
 import { AdminEditFields, editListingAdmin, editPendingAdmin } from '../lib/api';
+import { findClaimWords } from '../lib/claimWords';
 
 const CATEGORIES = [
   'Estate Cleanouts',
@@ -9,10 +10,6 @@ const CATEGORIES = [
   'Liquidation & Estate Sales',
   'Content Appraisal & Downsizing',
 ];
-
-// Words that claim something we can't back up. Shown as a gentle warning while editing,
-// never blocked - the admin decides.
-const CLAIM_WORDS = /\b(best|leading|premier|top[- ]rated|#1|number one|trusted|verified|certified|licensed|insured|bonded|guaranteed?|award[- ]winning)\b/gi;
 
 type Target = { kind: 'pending'; item: PendingSubmission } | { kind: 'listing'; item: Listing };
 
@@ -55,9 +52,7 @@ export const AdminEditForm: React.FC<AdminEditFormProps> = ({ target, adminPassw
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof AdminEditFields>(key: K, value: AdminEditFields[K]) => setFields((f) => ({ ...f, [key]: value }));
 
-  const claimWords = Array.from(
-    new Set(`${fields.name} ${fields.tagline || ''} ${fields.description}`.match(CLAIM_WORDS)?.map((w) => w.toLowerCase()) || [])
-  );
+  const claimWords = findClaimWords(`${fields.name} ${fields.tagline || ""} ${fields.description}`);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();

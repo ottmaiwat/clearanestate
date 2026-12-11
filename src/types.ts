@@ -89,6 +89,8 @@ export interface PendingSubmission {
   status: 'pending' | 'approved' | 'rejected';
   foundUs?: string | null;
   foundUsDetail?: string | null;
+  // Why the automatic checks held it for review (null = not checked).
+  autoCheckProblems?: string[] | null;
 }
 
 export interface FilterState {

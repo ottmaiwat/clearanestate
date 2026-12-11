@@ -196,6 +196,10 @@ export function ensureSchema(): Promise<void> {
       if (!have.has('found_us_detail')) {
         await db.query(`ALTER TABLE ${table} ADD COLUMN found_us_detail VARCHAR(500) NULL DEFAULT NULL`);
       }
+      // Why the automatic checks held a free listing for review (JSON list of sentences).
+      if (table === 'pending_submissions' && !have.has('auto_check_problems')) {
+        await db.query('ALTER TABLE pending_submissions ADD COLUMN auto_check_problems TEXT NULL DEFAULT NULL');
+      }
     }
   })();
 
