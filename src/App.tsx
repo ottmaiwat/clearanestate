@@ -44,6 +44,7 @@ import {
   rejectPendingAdmin,
   toggleFeaturedAdmin,
   unclaimListingAdmin,
+  clearSubscriptionAdmin,
   deleteListingAdmin,
   fetchQuoteRequestsAdmin,
   fetchClaimsAdmin,
@@ -472,6 +473,17 @@ export default function App() {
     }
   };
 
+  // Forget a subscription Stripe no longer has (the server checks with Stripe first)
+  const handleClearSubscription = async (listingId: string) => {
+    if (!dbConfigured || !adminPassword) return;
+    try {
+      await clearSubscriptionAdmin(listingId, adminPassword);
+      setSubscriptions((prev) => prev.filter((s) => s.listingId !== listingId));
+    } catch (e: any) {
+      alert(e?.message || 'Could not clear the subscription. Please try again.');
+    }
+  };
+
   // Delete Listing
   const handleDeleteListing = async (listingId: string) => {
     if (dbConfigured && adminPassword) {
@@ -594,6 +606,7 @@ export default function App() {
         onRejectPending={handleRejectPending}
         onToggleFeatured={handleToggleFeatured}
         onUnclaimListing={handleUnclaimListing}
+        onClearSubscription={handleClearSubscription}
         onPendingSaved={(saved) => setPending((prev) => prev.map((p) => (p.id === saved.id ? saved : p)))}
         onListingSaved={(saved) => setListings((prev) => prev.map((l) => (l.id === saved.id ? saved : l)))}
         onDeleteListing={handleDeleteListing}

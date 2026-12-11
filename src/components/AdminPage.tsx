@@ -80,6 +80,7 @@ interface AdminPageProps {
   onRejectPending: (submissionId: string) => void;
   onToggleFeatured: (listingId: string) => void;
   onUnclaimListing: (listingId: string) => void;
+  onClearSubscription: (listingId: string) => void;
   onDeleteListing: (listingId: string) => void;
   onPendingSaved: (submission: PendingSubmission) => void;
   onListingSaved: (listing: Listing) => void;
@@ -104,6 +105,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   onRejectPending,
   onToggleFeatured,
   onUnclaimListing,
+  onClearSubscription,
   onDeleteListing,
   onPendingSaved,
   onListingSaved,
@@ -742,7 +744,22 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </div>
 
                   {sub.error ? (
-                    <p className="text-xs text-red-600 dark:text-red-400 mt-2">{sub.error}</p>
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+                      <p className="text-xs text-red-600 dark:text-red-400">{sub.error}</p>
+                      {/^No such subscription/i.test(sub.error) && (
+                        <button
+                          id={`admin-clear-sub-${sub.listingId}`}
+                          onClick={() => {
+                            if (window.confirm(`Remove the old subscription record from ${sub.listingName}? The listing stays live; only the subscription ID Stripe doesn't have is cleared.`)) {
+                              onClearSubscription(sub.listingId);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg text-xs font-bold bg-stone-200/80 dark:bg-stone-700 text-stone-700 dark:text-stone-200 hover:bg-red-100 dark:hover:bg-red-900/30 hover:text-red-700 transition-colors"
+                        >
+                          Clear old subscription
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     <div className="flex flex-wrap gap-4 mt-3 text-sm text-stone-600 dark:text-stone-300">
                       {sub.amount !== null && (

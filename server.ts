@@ -1501,6 +1501,42 @@ app.post('/api/admin/listings/:id/unclaim', adminAuthLimiter, requireAdmin, asyn
   }
 });
 
+// Admin: forget a Stripe subscription ID that Stripe no longer has (e.g. left over from a
+// test-mode checkout). Asks Stripe first and refuses unless Stripe says it doesn't exist,
+// so a real subscription can't be cleared by mistake. The listing itself is untouched.
+app.post('/api/admin/listings/:id/clear-subscription', adminAuthLimiter, requireAdmin, async (req, res) => {
+  const db = getPool();
+  if (!db) return res.status(503).json({ error: 'Database is not configured on server.' });
+  const stripe = getStripe();
+  if (!stripe) return res.status(503).json({ error: 'Stripe is not configured on server, so the subscription can\'t be checked.' });
+
+  try {
+    await ensureSchema();
+    const [rows] = await db.query('SELECT id, stripe_subscription_id FROM listings WHERE id = ?', [req.params.id]);
+    const row = (rows as any[])[0];
+    if (!row) return res.status(404).json({ error: 'Listing not found.' });
+    if (!row.stripe_subscription_id) return res.json({ ok: true });
+
+    try {
+      await stripe.subscriptions.retrieve(row.stripe_subscription_id);
+      return res.status(409).json({ error: 'Stripe still has this subscription, so it was not cleared. Cancel it in Stripe first.' });
+    } catch (err: any) {
+      if (err?.code !== 'resource_missing') {
+        return res.status(502).json({ error: 'Couldn\'t reach Stripe to check the subscription. Try again.', details: err?.message });
+      }
+    }
+
+    await db.query(
+      'UPDATE listings SET stripe_subscription_id = NULL, featured_price_cents = NULL, featured_email = NULL WHERE id = ? AND stripe_subscription_id = ?',
+      [row.id, row.stripe_subscription_id]
+    );
+    res.json({ ok: true });
+  } catch (err: any) {
+    console.error('Error clearing subscription:', err);
+    res.status(500).json({ error: 'Failed to clear the subscription.', details: err.message });
+  }
+});
+
 // ---- Admin edits ----
 // The admin can fix any field before approving a submission (e.g. remove "the leading ..."
 // claims, correct the category or city) and on live listings afterwards.

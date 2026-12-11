@@ -259,6 +259,14 @@ export async function fetchSubscriptionsAdmin(password: string): Promise<Subscri
   return parseJsonOrThrow(res);
 }
 
+export async function clearSubscriptionAdmin(listingId: string, password: string): Promise<void> {
+  const res = await fetch(`/api/admin/listings/${listingId}/clear-subscription`, {
+    method: 'POST',
+    headers: { 'x-admin-password': password },
+  });
+  await parseJsonOrThrow(res);
+}
+
 export type TrackEventType = 'page_view' | 'listing_view' | 'call' | 'website' | 'directions';
 
 // Fire-and-forget traffic event. sendBeacon survives the page unloading (a tel: link or a
